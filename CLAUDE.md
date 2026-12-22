@@ -7,7 +7,7 @@
 | 主仓库（公开）       | `https://github.com/rbetree/menav`         | `D:/CODE/menav`         |
 | 个人配置仓库（私有） | `https://github.com/rbetree/menav-private` | `D:/CODE/menav-private` |
 
-- 所有代码、文档和配置改动先在主仓库完成，走 GitHub Flow：短分支 → PR → `main`（见 `CONTRIBUTING.md`）。
+- 所有代码、文档和配置改动先在主仓库完成，走 GitHub Flow：短分支 → PR → `main`（见 `.github/CONTRIBUTING.md`）。
 - 个人配置仓库只保存私有配置和部署，不直接修改。
 - 主仓库合并到 `main` 后，再把 `main` 同步到个人配置仓库。
 

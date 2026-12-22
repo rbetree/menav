@@ -1,6 +1,6 @@
 {
   "name": "menav",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "description": "一键部署的个人导航站生成器，支持书签导入与自动构建，轻松整理展示您的网络收藏",
   "main": "dist-node/index.cjs",
   "exports": {
