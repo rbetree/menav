@@ -5,7 +5,7 @@
 ## 开发环境
 
 - Node.js >= 22.23.4
-- 安装依赖：`npm install`
+- 安装依赖：首次本地开发 `npm install`；CI/部署及已有 lockfile 的干净安装用 `npm ci`（不改 lockfile，避免噪音 diff）
 - 本地开发：`npm run dev`
 - 构建：`npm run build`
 - 检查：`npm run check`（含 lint、构建库、类型检查）
