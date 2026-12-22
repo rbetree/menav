@@ -22,6 +22,8 @@
 
 首次部署需要创建四类资源（D1、Worker、Access、Pages），并配置两个 Worker secret、五个 Pages 环境变量（其中两个 secret）。完整清单见下一节。
 
+安装向导 `npm run backend:setup` 可用 Cloudflare API 自动创建 D1、Pages 项目、Access 应用与策略、Service Token，生成 `BUILD_TOKEN` 并双写 Worker secret 与 Pages 环境变量，再回填 `wrangler.jsonc` 非密配置。Token 只从环境变量 `CLOUDFLARE_API_TOKEN` 读取或交互输入，不写入仓库、不打印日志；`--dry-run` 只打印计划。用法：`npm run backend:setup -- --account-id <id> --team-domain <https://team.cloudflareaccess.com> --admin-email <邮箱> [--github-repo <owner/repo>]`。Pages 接 Git 源码前需先在 Cloudflare Dashboard 授权 GitHub App；Worker 本体仍由 `npm run backend:deploy` 部署。
+
 > Worker 默认使用 `workers.dev` 域名。自定义域属于可选的 Cloudflare Dashboard 配置；`wrangler.example.jsonc` 里有注释掉的 `routes` 示例，支持 `custom_domain`、`zone_name` 或 `zone_id`，取消注释并填写后生效，`backend:doctor` 会校验格式。
 
 ## 二、资源与凭证
@@ -95,7 +97,7 @@ npx wrangler secret put BUILD_TOKEN
 
 > 如果为公开站绑定自定义域，需要在 DNS 添加 CNAME 指向 `YOUR_PROJECT_NAME.pages.dev` 并开启 Proxied；否则域名会停在 pending，报 `CNAME record not set`。绑定接口需要 Zone/DNS 权限，只有 Pages 权限时无法完成证书验证，HTTPS 会返回 525。添加后在 Pages 项目的 Custom domains 中确认验证通过、证书 active。
 
-发布以管理台操作为主：管理员登录后点击「立即发布」。AI 通过 Access 一次性 PIN（Email OTP）调用 `POST /api/rebuild` 需要浏览器自动化，且 Access 应用需启用 One-time PIN，不是默认路径。Worker 不注册定时任务。没有未发布修改时不会创建构建，也不会为刷新外部数据单独消耗 Pages 构建。发布耗时包含 Pages 排队、RSS 抓取及构建时间，并非固定 SLA。若发布完成后关闭了后台，已发布状态会在下次打开后台核对时更新。
+发布以管理台操作为主：管理员登录后点击「立即发布」。AI 通过 Access 一次性 PIN（Email OTP）调用 `POST /api/rebuild` 需要浏览器自动化，且 Access 应用需启用 One-time PIN，不是默认路径。定时重建默认关闭，可选开启方式见第八节。没有未发布修改时不会创建构建，也不会为刷新外部数据单独消耗 Pages 构建。发布耗时包含 Pages 排队、RSS 抓取及构建时间，并非固定 SLA。若发布完成后关闭了后台，已发布状态会在下次打开后台核对时更新。
 
 发布创建 API 返回成功只代表受理。Worker 必须确认部署达到 `deploy/success`、成为项目当前生产部署，且产物 `menav-build.json` 的任务 id 和版本匹配，才推进已发布版本。构建失败保留原静态站和待发布内容；修好配置后在后台重试。请求结果不确定时先按任务标识恢复已有部署，避免重复构建。核对时 Pages API 返回明确 4xx（不含 408/429）会标记失败；任务超过 30 分钟未完成会释放发布槽，可按失败状态重试。
 
@@ -141,7 +143,10 @@ npm run backend:dev:local              # 本地 Worker + 本地 D1
 - `PUT /api/settings/site` 的合并结果与当前配置相同时不递增 revision；空 patch 仍按 `If-Match` 校验并发。
 - `GET /api/export` 导出 `{ schemaVersion, revision, updatedAt, settings, pages }`；可在“数据与备份”下载备份或导回。
 - `POST /api/seed` 整体替换页面、分类、站点和配置。只要已有页面，必须 `?reset=1`，包括只有书签页面的情况。原备份的 revision 不会倒退当前库版本；恢复作为一次新编辑提交。
-- 替换类操作（`POST /api/seed` 覆盖、`POST /api/bookmarks` 替换已有书签页）执行前自动把当前导出快照存入历史表，只保留最近 5 份；`GET /api/history` 列出历史，`GET /api/history/:id` 取回原始 JSON，可经 seed 导入恢复（恢复作为一次新编辑提交）。历史写入失败时不执行替换。
+- 替换类操作（`POST /api/seed` 覆盖、`POST /api/bookmarks` 替换已有书签页）执行前自动把当前导出快照存入历史表，只保留最近 5 份；`GET /api/history` 列出历史，`GET /api/history/:id` 取回原始 JSON。历史写入失败时不执行替换。
+- 一键回滚：管理台「数据与备份 → 历史快照与回滚」或 `POST /api/history/:id/rollback`。语义：先把当前内容存为 `rollback-backup` 历史，再把所选快照作为一次新编辑恢复并触发发布；`published_revision` 不预先改写，只在 Pages 部署成功且产物标记核对通过后推进，与 Pages 实际状态一致。发布未配置时内容已恢复、公开站不变，响应 `publish.wired=false`。
+- 多管理员与审计：可选 `ADMIN_EMAILS`（逗号分隔）开启邮箱白名单二次校验，未设置保持单管理员行为；成功写操作记录到 `audit_log`（操作者/方法/路径，只保留最近 500 条），审计写入失败不阻断业务。
+- 定时重建（可选，默认关）：`wrangler.jsonc` 的 `triggers.crons` 配置 cron 且 vars 设 `SCHEDULED_REBUILD=1` 时，Worker 定时强制重建以刷新 RSS/外部数据；任一未配置都不触发。
 - `POST /api/bookmarks` 接收 `{ html }`。有效导入整体替换固定 `bookmarks` 页的分类和站点；其他页面保留。空或全为不安全 URL 的输入返回 422，原数据不变。MarksVault Service Token 直推不在本期范围。
 - `hidden` 只隐藏导航，链接与搜索仍可访问。`foldable=false` 禁止收起该分类，未指定时保持静态站默认的可折叠行为。
 - JSON 请求体最多 16 MB；书签 HTML 最多 8 MB；单条序列化导入记录最多约 900 KB、每类最多 8 MB；发布快照最多 8 MB。单张种子图片最多 500 KB（库内按 `asset:<path>` 独立成行，`GET /api/settings` 与导出仍返回单个 `assets` 对象）。超限返回明确错误，事务不部分写入。
@@ -193,7 +198,7 @@ npm run test:browser
 
 - **Worker**：`npx wrangler versions list` 查看历史，`npx wrangler rollback <version-id>` 回退。测试环境使用本地配置时补 `--config wrangler.test.jsonc --env staging`。
 - **Pages**：`POST /accounts/{id}/pages/projects/{project}/deployments/{deployment_id}/rollback`，或控制台操作。
-- ⚠️ Pages 回滚会移动 `canonical_deployment`，而 D1 的 `published_revision` 单调递增、**不会回退**，回滚后后台显示的「已发布」会与实际不一致，且若有在途任务会以「未成为当前生产版本」失败。建议回滚后同步用 D1 Time Travel 恢复到对应时间点，再重新发布一次以对齐版本标记。
+- Pages 控制台回滚会移动 `canonical_deployment`；无进行中发布任务时，后台核对（`GET /api/publish-status`）会读取 canonical 部署的 `menav-build.json` 并把 `published_revision` 修正为产物真实版本，后台显示与公开站自动对齐。有在途任务时仍以任务核对为准。内容回滚优先用管理台一键回滚（见第八节）。
 
 回滚或发布后运行只读核对：
 
@@ -240,4 +245,4 @@ npx wrangler secret put CF_API_TOKEN
 | 部署前检查报占位符                 | `wrangler.jsonc` 仍是示例值               | 填入 D1 id、团队地址、账号与 Pages 项目名；AUD 可在 Access 创建后补齐            |
 | Pages 构建提示 Node 版本不符       | 未设置 `NODE_VERSION`                     | 在 Pages 环境变量中设置 `NODE_VERSION=24`                                        |
 | 后台看不到未发布状态               | 发布完成后关闭了后台                      | 下次打开后台会自动核对并更新                                                     |
-| Pages 回滚后后台版本对不上         | D1 `published_revision` 不会随 Pages 回退 | 运行 `npm run backend:verify` 确认差异，再按第十节对齐 D1 与 Pages 产物          |
+| Pages 回滚后后台版本对不上         | 尚未触发核对                              | 打开后台或请求 `GET /api/publish-status` 自动对齐；仍不一致运行 `npm run backend:verify` |

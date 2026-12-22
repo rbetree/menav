@@ -28,7 +28,7 @@ function getJwks(teamDomain: string): ReturnType<typeof createRemoteJWKSet> {
 }
 
 export async function authMiddleware(
-  c: Context<{ Bindings: Env }>,
+  c: Context<{ Bindings: Env; Variables: { actor?: string } }>,
   next: Next
 ): Promise<Response | void> {
   const { TEAM_DOMAIN, POLICY_AUD, ALLOW_INSECURE_DEV } = c.env;
@@ -48,6 +48,7 @@ export async function authMiddleware(
         console.error('[auth] 本地开发鉴权已放行；生产环境必须配置 Access');
         developmentWarningShown = true;
       }
+      c.set('actor', 'local-dev');
       return next();
     }
     return c.json({ ok: false, error: 'auth not configured' }, 503);
@@ -65,6 +66,16 @@ export async function authMiddleware(
     // 管理 API 只接受身份型令牌，构建路径另有 BUILD_TOKEN 校验。
     if (typeof payload.sub !== 'string' || !payload.sub || 'common_name' in payload)
       return c.json({ ok: false, error: 'unauthorized' }, 403);
+    // 可选二次校验：配置 ADMIN_EMAILS（逗号分隔）后，仅白名单邮箱可访问；
+    // 未配置时保持单管理员行为不变。actor 供审计日志记录写操作者。
+    const email = typeof payload.email === 'string' ? payload.email.toLowerCase() : '';
+    const allowlist = (c.env.ADMIN_EMAILS ?? '')
+      .split(',')
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean);
+    if (allowlist.length > 0 && !allowlist.includes(email))
+      return c.json({ ok: false, error: 'unauthorized' }, 403);
+    c.set('actor', email || payload.sub);
   } catch {
     return c.json({ ok: false, error: 'unauthorized' }, 403);
   }

@@ -43,6 +43,7 @@
     "test:browser": "node -r ./scripts/register-ts.cjs ./scripts/test-browser.ts",
     "backend:dev": "npm --prefix workers run dev",
     "backend:dev:local": "npm --prefix workers run dev:local",
+    "backend:setup": "node -r ./scripts/register-ts.cjs ./scripts/backend-setup.ts",
     "backend:init": "node -r ./scripts/register-ts.cjs ./scripts/backend-init.ts",
     "backend:doctor": "node -r ./scripts/register-ts.cjs ./scripts/backend-doctor.ts",
     "backend:deploy": "npm run backend:doctor && npm --prefix workers run deploy",

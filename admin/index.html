@@ -208,6 +208,16 @@
               </div>
             </article>
             <article class="card data-card">
+              <header class="card-head"><h3 class="card-title">历史快照与回滚</h3></header>
+              <div class="card-body">
+                <p class="card-desc">
+                  替换类操作前自动保留最近 5 份快照。回滚会先备份当前内容，再恢复所选快照并触发发布。
+                </p>
+                <div id="history-list" role="status" aria-live="polite">加载中…</div>
+                <button type="button" class="btn" data-action="history-refresh">刷新历史</button>
+              </div>
+            </article>
+            <article class="card data-card">
               <header class="card-head"><h3 class="card-title">当前配置</h3></header>
               <div class="card-body">
                 <p class="card-desc">只读查看当前生效的站点配置。</p>

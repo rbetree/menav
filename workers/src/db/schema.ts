@@ -93,6 +93,14 @@ export async function applySchema(db: D1Database): Promise<void> {
       revision INTEGER NOT NULL,
       created_at TEXT NOT NULL
     )`),
+    // audit_log:写操作审计(操作者/方法/路径),只保留最近 500 条(见 index.ts)。
+    db.prepare(`CREATE TABLE IF NOT EXISTS audit_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor TEXT NOT NULL,
+      method TEXT NOT NULL,
+      path TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS history_chunks (
       history_id INTEGER NOT NULL,
       part INTEGER NOT NULL,
