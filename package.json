@@ -1,7 +1,7 @@
 {
   "name": "menav",
   "version": "1.4.0",
-  "description": "A personal navigation website",
+  "description": "一键部署的个人导航站生成器，支持书签导入与自动构建，轻松整理展示您的网络收藏",
   "main": "dist-node/index.cjs",
   "exports": {
     ".": {
@@ -61,7 +61,7 @@
     "website",
     "personal"
   ],
-  "author": "Your Name",
+  "author": "rbetree",
   "license": "AGPL-3.0-only",
   "dependencies": {
     "js-yaml": "^4.3.2",
