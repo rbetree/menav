@@ -13,5 +13,41 @@ const { runtimeConfigJson = '{}' } = Astro.props;
   style="display: none;"
   set:html={runtimeConfigJson}
 />
-<script is:inline src="./pinyin-match.js" defer></script>
+<script is:inline>
+  // pinyin-match 约 29KB，仅本地搜索需要：首次聚焦/点击搜索框时再加载，
+  // 加载完成后若已有输入则重跑一次搜索，补上拼音匹配结果。
+  (function () {
+    var loaded = false;
+    function loadPinyinMatch() {
+      if (loaded) return;
+      loaded = true;
+      var script = document.createElement('script');
+      script.src = './pinyin-match.js';
+      script.defer = true;
+      script.onload = function () {
+        var input = document.getElementById('search');
+        if (input && input.value) {
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      };
+      document.head.appendChild(script);
+    }
+    document.addEventListener(
+      'focusin',
+      function (event) {
+        if (event.target && event.target.id === 'search') loadPinyinMatch();
+      },
+      true
+    );
+    document.addEventListener(
+      'pointerdown',
+      function (event) {
+        if (event.target && event.target.closest && event.target.closest('.search-box')) {
+          loadPinyinMatch();
+        }
+      },
+      true
+    );
+  })();
+</script>
 <script is:inline src="./script.js" defer></script>

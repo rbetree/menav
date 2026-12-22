@@ -15,6 +15,7 @@ type PublicAssetsLogger = {
 type SiteLike = {
   favicon?: string;
   logo?: string;
+  og?: { image?: string };
 };
 
 type SiteItemLike = {
@@ -237,6 +238,13 @@ function copySiteImages(config: ConfigLike, log: PublicAssetsLogger): void {
   const site = config && config.site ? config.site : {};
   copySiteImage(site.favicon, 'favicon', log);
   copySiteImage(site.logo, 'logo', log);
+  // OG 默认图与 DefaultLayout 的默认值保持一致，旧配置缺 og 键时也要复制；
+  // 默认图不存在时静默跳过（不告警），显式配置的 og.image 缺失才告警。
+  if (site.og?.image) {
+    copySiteImage(site.og.image, 'og.image', log);
+  } else if (fs.existsSync('assets/preview_dark.png')) {
+    copySiteImage('assets/preview_dark.png', 'og.image', log);
+  }
 }
 
 function prepareIconAssets(config: ConfigLike, log: PublicAssetsLogger): void {

@@ -98,11 +98,13 @@ MeNav 配置系统采用"完全替换"策略（不合并），按以下优先级
 
 ### site.yml 常用字段
 
-`site.yml` 会经过 `src/lib/config/schema/site.ts` 校验；字段类型与可选值以 schema 和默认配置保持一致。schema 覆盖的顶层字段包括：`title`、`description`、`keywords`、`author`、`favicon`、`logo_text`、`logo`、`footer`、`admin_url`、`icons`、`security`、`theme`、`fonts`、`profile`、`rss`、`github`、`social`、`navigation`。常用项如下：
+`site.yml` 会经过 `src/lib/config/schema/site.ts` 校验；字段类型与可选值以 schema 和默认配置保持一致。schema 覆盖的顶层字段包括：`title`、`description`、`keywords`、`author`、`favicon`、`logo_text`、`logo`、`footer`、`url`、`og`、`admin_url`、`icons`、`security`、`theme`、`fonts`、`profile`、`rss`、`github`、`social`、`navigation`。常用项如下：
 
 1. **基础信息**
    - `title`、`description`、`keywords`、`author`：字符串，用于站点标题、描述、关键词与署名
    - `favicon`、`logo_text`、`logo`、`footer`：字符串（`logo` 也可为 `null`），用于站点图标、Logo 文本和页脚
+   - `url`：可选的站点公开地址（http/https 完整地址）；填写后输出 canonical 与 `og:url`
+   - `og`：可选的分享卡片设置；`og.image` 为分享图（本地路径需位于 `assets/` 下，不填默认 `assets/preview_dark.png`），`og.url` 可覆盖 `url` 作为 canonical，`og.type` 默认 `website`。旧配置没有 `url`/`og` 时自动用默认值，无需迁移
    - `admin_url`：可选的 http/https 完整地址；静态形态配置后公开站右下角显示「管理」悬浮按钮，动态形态由构建自动使用 `MENAV_BACKEND_URL`
 
 2. **图标模式（隐私相关）**
