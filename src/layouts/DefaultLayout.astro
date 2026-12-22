@@ -50,8 +50,9 @@ const brandImage = toSiteAssetHref(site.logo || site.favicon || '');
 const ogImage = toSiteAssetHref(site.og?.image || 'assets/preview_dark.png');
 const canonicalUrl = String(site.og?.url || site.url || '').trim();
 const ogType = String(site.og?.type || 'website').trim() || 'website';
-const fontAwesomeCssUrl =
-  'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css';
+// Font Awesome 完整自托管：构建时从 @fortawesome/fontawesome-free 复制到
+// public/assets/fontawesome/，用户配置的任意 FA 类名都可用，不依赖第三方 CDN。
+const fontAwesomeCssUrl = './assets/fontawesome/css/all.min.css';
 const fontAwesomePreload = `<link rel="preload" href="${fontAwesomeCssUrl}" as="style" onload="this.onload=null;this.rel='stylesheet'" />`;
 ---
 
@@ -85,7 +86,6 @@ const fontAwesomePreload = `<link rel="preload" href="${fontAwesomeCssUrl}" as="
     <style set:html={fontCss}></style>
     <ThemePreloadScript />
     <link rel="stylesheet" href="./assets/style.css" />
-    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
     <Fragment set:html={fontAwesomePreload} />
     <noscript>
       <link rel="stylesheet" href={fontAwesomeCssUrl} />

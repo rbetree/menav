@@ -7,6 +7,7 @@ import {
   getErrorMessage,
   getErrorStack,
   prepareCssAssets,
+  prepareFontAwesomeAssets,
   prepareIconAssets,
   preparePinyinMatchScript,
   type ConfigLike,
@@ -22,6 +23,7 @@ function main() {
 
   ensureDir('public');
   prepareCssAssets(log, verbose);
+  prepareFontAwesomeAssets(log);
   preparePinyinMatchScript(log, verbose);
   writeSearchIndexAsset(config);
   prepareIconAssets(config, log);
