@@ -8,6 +8,14 @@ author: rbetree
 favicon: menav.svg
 logo_text: MeNav
 
+# 分享卡片（可选）：canonical 与 Open Graph / Twitter Card
+# - url：站点公开地址，填写后输出 canonical 与 og:url；不填则省略这两项
+# - og.image：分享图，本地路径需位于 assets/ 下；不填默认 assets/preview_dark.png
+# url: https://example.com/
+# og:
+#   image: assets/preview_dark.png
+#   type: website
+
 # 后台入口（可选）：静态形态手动填写后台地址，配置后公开站右下角显示「管理」悬浮按钮。
 # 动态形态由构建自动使用 MENAV_BACKEND_URL，无需在此配置。
 # admin_url: https://menav-backend.example.workers.dev
@@ -23,7 +31,7 @@ icons:
   # - com：优先使用 gstatic.com（国际版），失败后回退到 gstatic.cn（中国版）
   # - cn：优先使用 gstatic.cn（中国版），失败后回退到 gstatic.com（国际版）
   # 说明：如果你在中国大陆且访问 gstatic.com 较慢，建议设置为 cn 以提升图标加载速度
-  region: cn # 可选: com | cn（默认 com）
+  region: cn # 可选: com | cn（默认 cn，优先 gstatic.cn）
 
 # 安全策略（可选）：链接 URL scheme 白名单
 # - 默认允许：http/https/mailto/tel + 所有相对链接（# / ./ ../ ?）
@@ -51,11 +59,17 @@ theme:
 # - google: 通过 Google Fonts 加载 family（weight 建议 100~900）
 # - system: 只使用本地/系统字体，不额外发起请求
 fonts:
-  source: css
-  cssUrl: 'https://fontsapi.zeoseven.com/292/main/result.css'
-  preload: true # 可选：使用 preload+onload 的方式非阻塞加载字体 CSS（更利于首屏性能）
-  family: LXGW WenKai
+  source: system # 默认只用系统字体，不请求第三方；需要网络字体时改 css/google，见下方示例
+  family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif
   weight: normal
+
+# 示例：第三方字体 CSS（可选，会向该域名发起请求）
+# fonts:
+#   source: css
+#   cssUrl: 'https://fontsapi.zeoseven.com/292/main/result.css'
+#   preload: true
+#   family: LXGW WenKai
+#   weight: normal
 
 # 示例：切换到 Google Fonts
 # fonts:
