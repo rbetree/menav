@@ -15,6 +15,7 @@ import { settingsRoutes } from './routes/settings';
 import { bookmarksRoutes } from './routes/bookmarks';
 import { rebuildRoutes } from './routes/rebuild';
 import { publishStatus, reconcilePublication, buildSnapshot } from './rebuild';
+import { listHistory, loadHistorySnapshot } from './db/history';
 
 const app = new Hono<{ Bindings: Env }>();
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -82,15 +83,21 @@ admin.use('*', async (c, next) => {
   // ASSETS 会返回自身的缓存头，必须在最终响应上覆盖；
   // 管理台承载 Access 会话,补齐安全响应头抵御点击劫持与 MIME 嗅探。
   const path = c.req.path;
-  const cacheable = path.endsWith('.js') || path.endsWith('.css');
+  // 管理台静态资源(JS/CSS/字体/图标/清单)统一 private 缓存;HTML 与 API 仍 no-store。
+  const cacheable = /\.(?:js|css|woff2?|ttf|otf|png|jpe?g|svg|ico|json)$/.test(path);
   c.header('Cache-Control', cacheable ? 'private, max-age=300' : 'no-store');
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'no-referrer');
   c.header(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
   );
+  // ASSETS 已带 ETag 时支持条件请求,未变化直接 304,省去重复传输 app.js/style.css。
+  const etag = c.res.headers.get('etag');
+  if (cacheable && etag && c.req.header('if-none-match') === etag) {
+    c.res = new Response(null, { status: 304, headers: c.res.headers });
+  }
 });
 admin.use('*', authMiddleware);
 
@@ -165,6 +172,14 @@ admin.get('/api/settings', async (c) => {
   return c.json(settings);
 });
 admin.get('/api/export', async (c) => c.json(await loadSnapshot(c.env.DB)));
+// 替换类操作前的自动历史快照(最近 5 份):列表 + 取回原始 JSON,可经 seed 导入恢复。
+admin.get('/api/history', async (c) => c.json(await listHistory(c.env.DB)));
+admin.get('/api/history/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, '历史快照 id 无效');
+  const data = await loadHistorySnapshot(c.env.DB, id);
+  return c.body(data, 200, { 'Content-Type': 'application/json; charset=utf-8' });
+});
 admin.get('/api/publish-status', async (c) => {
   // Pages API 抖动不应让本地状态不可读;核对失败时附带 reconcileError 交由前端提示。
   let reconcileError: string | undefined;

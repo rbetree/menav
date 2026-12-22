@@ -53,6 +53,7 @@
     "backend:test": "npm --prefix workers test",
     "pages:create": "node -r ./scripts/register-ts.cjs ./scripts/pages-create.ts",
     "pages:deploy": "node -r ./scripts/register-ts.cjs ./scripts/pages-deploy.ts",
+    "backend:export-yaml": "node -r ./scripts/register-ts.cjs ./scripts/backend-export-yaml.ts",
     "backend:seed": "node -r ./scripts/register-ts.cjs ./scripts/generate-seed.ts --output workers/.seed.json",
     "prepack": "npm run build:lib"
   },

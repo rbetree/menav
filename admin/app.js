@@ -1,4 +1,17 @@
 'use strict';
+// favicon 加载失败时回退到首字母。用捕获阶段事件委托代替内联 onerror,
+// 以便 CSP script-src 不再需要 'unsafe-inline'(error 事件不冒泡,必须捕获)。
+document.addEventListener(
+  'error',
+  function (event) {
+    var img = event.target;
+    if (img && img.tagName === 'IMG' && img.dataset && img.dataset.faviconFallback) {
+      img.replaceWith(document.createTextNode(img.dataset.faviconFallback));
+    }
+  },
+  true
+);
+
 
 /* ============================================================
    menav 动态后台管理前端(形态二)
@@ -581,7 +594,7 @@ function faviconHtml(s) {
     return (
       '<span class="site-favicon"><img src="' +
       esc(imgSrc) +
-      '" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode(this.dataset.fallback))" data-fallback="' +
+      '" alt="" loading="lazy" data-favicon-fallback="' +
       fallback +
       '" /></span>'
     );

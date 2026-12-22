@@ -6,7 +6,7 @@ import { ensureSupportedNodeVersion } from './lib/node-version.ts';
 
 const log = createLogger('backend:init');
 
-export type InitOptions = { withTest: boolean; withLocal: boolean };
+export type InitOptions = { withTest: boolean; withLocal: boolean; d1Id?: string };
 export type InitResult = {
   exitCode: number;
   generated: string[];
@@ -21,8 +21,18 @@ export function parseInitArgs(argv: string[]): {
   const options: InitOptions = { withTest: false, withLocal: false };
   const unknown: string[] = [];
   let help = false;
-  for (const arg of argv) {
-    if (arg === '--with-test') options.withTest = true;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--d1-id') {
+      const value = argv[index + 1];
+      if (value && !value.startsWith('--')) {
+        options.d1Id = value;
+        index += 1;
+      } else {
+        unknown.push(arg);
+      }
+    } else if (arg.startsWith('--d1-id=')) options.d1Id = arg.slice('--d1-id='.length);
+    else if (arg === '--with-test') options.withTest = true;
     else if (arg === '--with-local') options.withLocal = true;
     else if (arg === '--all') {
       options.withTest = true;
@@ -98,6 +108,19 @@ export function runInit(options: { repoRoot?: string; argv?: string[] }): InitRe
     copyTemplate(pair.source, pair.target, generated, skipped);
   }
 
+  // 可选:把 wrangler d1 create 返回的 database_id 自动回填进生产配置,
+  // 省去手工抄写;只替换占位符,已有真实值不覆盖。不经手任何凭证。
+  if (flags.d1Id) {
+    const target = path.join(workersDir, 'wrangler.jsonc');
+    const text = fs.readFileSync(target, 'utf8');
+    if (text.includes('REPLACE_WITH_D1_DATABASE_ID')) {
+      fs.writeFileSync(target, text.replace('REPLACE_WITH_D1_DATABASE_ID', flags.d1Id), 'utf8');
+      log.ok('已把 database_id 回填到 workers/wrangler.jsonc');
+    } else {
+      log.warn('workers/wrangler.jsonc 的 database_id 已填写，未覆盖');
+    }
+  }
+
   if (flags.withLocal) {
     const devVars = path.join(workersDir, '.dev.vars');
     if (fs.existsSync(devVars)) {
@@ -117,7 +140,8 @@ export function runInit(options: { repoRoot?: string; argv?: string[] }): InitRe
 }
 
 function printUsage(): void {
-  console.log('用法：npm run backend:init -- [--with-test] [--with-local] [--all]');
+  console.log('用法：npm run backend:init -- [--with-test] [--with-local] [--all] [--d1-id <id>]');
+  console.log('  --d1-id <id>  把 D1 database_id 回填到 workers/wrangler.jsonc（只替换占位符）');
   console.log('  --with-test   同时生成 workers/wrangler.test.jsonc');
   console.log('  --with-local  同时生成 workers/wrangler.local.jsonc 与 workers/.dev.vars');
   console.log('  --all         生成生产、测试、本地三份配置');

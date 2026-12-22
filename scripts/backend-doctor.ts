@@ -311,6 +311,91 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorResu
   return finish();
 }
 
+const REQUIRED_PAGES_ENV_VARS = [
+  'MENAV_BACKEND_URL',
+  'MENAV_BUILD_TOKEN',
+  'CF_ACCESS_CLIENT_ID',
+  'CF_ACCESS_CLIENT_SECRET',
+  'NODE_VERSION',
+];
+
+/**
+ * 只核对 Pages 生产环境变量名是否齐全,不读取也不打印 secret 值
+ * (Cloudflare API 对 secret_text 本就不回传明文)。
+ * BUILD_TOKEN 与 MENAV_BUILD_TOKEN 的值一致性无法远程核对,只能确认两处都已设置。
+ */
+function checkPagesEnvVars(add: (level: DoctorLevel, message: string) => void, result: unknown) {
+  const project =
+    result && typeof result === 'object' ? (result as Record<string, unknown>) : undefined;
+  const configs =
+    project?.deployment_configs && typeof project.deployment_configs === 'object'
+      ? (project.deployment_configs as Record<string, unknown>)
+      : undefined;
+  const production =
+    configs?.production && typeof configs.production === 'object'
+      ? (configs.production as Record<string, unknown>)
+      : undefined;
+  const envVars =
+    production?.env_vars && typeof production.env_vars === 'object'
+      ? (production.env_vars as Record<string, unknown>)
+      : undefined;
+  if (!envVars) {
+    add('info', 'Pages 生产环境变量未检查：API 响应未包含 deployment_configs');
+    return;
+  }
+  const missing = REQUIRED_PAGES_ENV_VARS.filter((name) => !(name in envVars));
+  if (missing.length === 0) {
+    add('ok', 'Pages 生产环境变量齐全（5 项，含 MENAV_BUILD_TOKEN）');
+    add(
+      'info',
+      'BUILD_TOKEN 与 Pages MENAV_BUILD_TOKEN 的值一致性无法远程核对，请确认两处填写相同'
+    );
+  } else {
+    add('warn', `Pages 生产环境变量缺失：${missing.join('、')}`);
+  }
+}
+
+/** Access 应用应同时有身份 allow 策略与构建路径的 Service Auth(non_identity)策略。 */
+async function checkAccessPolicies(
+  add: (level: DoctorLevel, message: string) => void,
+  fetchImpl: typeof fetch,
+  token: string,
+  accountId: string,
+  app: unknown
+) {
+  const appId =
+    app && typeof app === 'object' ? (app as Record<string, unknown>).id : undefined;
+  if (typeof appId !== 'string' || !appId) {
+    add('info', 'Access 策略未检查：应用响应未包含 id');
+    return;
+  }
+  const response = await apiGet(
+    fetchImpl,
+    token,
+    `/accounts/${accountId}/access/apps/${encodeURIComponent(appId)}/policies`
+  );
+  if (response.status === 401 || response.status === 403) {
+    add('info', 'CLOUDFLARE_API_TOKEN 无 Access 策略读取权限，策略未检查');
+  } else if (response.status === 200 && response.success && Array.isArray(response.result)) {
+    const decisions = response.result.map((policy) =>
+      policy && typeof policy === 'object'
+        ? (policy as Record<string, unknown>).decision
+        : undefined
+    );
+    if (decisions.includes('allow')) add('ok', 'Access 应用含身份 allow 策略');
+    else add('warn', 'Access 应用缺少身份 allow 策略，管理员可能无法登录');
+    if (decisions.includes('non_identity')) {
+      add('ok', 'Access 应用含 Service Auth 策略（构建路径）');
+    } else {
+      add('warn', 'Access 应用缺少 Service Auth（non_identity）策略，Pages 构建领取快照会被拦');
+    }
+  } else if (response.status !== 0) {
+    add('warn', `Access 策略检查未完成（HTTP ${response.status}）`);
+  } else {
+    add('warn', 'Access 策略检查未完成：无法连接 Cloudflare API');
+  }
+}
+
 async function checkCloudflareResources(input: {
   add: (level: DoctorLevel, message: string) => void;
   env: NodeJS.ProcessEnv;
@@ -364,6 +449,7 @@ async function checkCloudflareResources(input: {
       add('warn', 'Pages 项目尚未创建；创建后再运行 backend:doctor');
     } else if (response.status === 200 && response.success) {
       add('ok', `Pages 项目存在（${pagesProject}）`);
+      checkPagesEnvVars(add, response.result);
     } else {
       add('warn', `Pages 项目检查未完成（HTTP ${response.status}）`);
     }
@@ -375,8 +461,10 @@ async function checkCloudflareResources(input: {
     else if (apps.status === 401 || apps.status === 403) {
       add('info', 'CLOUDFLARE_API_TOKEN 无 Access 权限，Access 应用与 Service Token 未检查');
     } else if (apps.status === 200 && apps.success && Array.isArray(apps.result)) {
-      if (apps.result.some((app) => appMatchesAud(app, policyAud))) {
+      const matched = apps.result.find((app) => appMatchesAud(app, policyAud));
+      if (matched) {
         add('ok', 'Access 应用存在');
+        await checkAccessPolicies(add, fetchImpl, token, accountId, matched);
       } else {
         add('warn', '未找到 POLICY_AUD 对应的 Access 应用');
       }

@@ -67,7 +67,7 @@ npx wrangler secret put BUILD_TOKEN
 4. 按上一节设置 `CF_API_TOKEN` 与 `BUILD_TOKEN` 两个 secret。
 5. 执行 `npm run backend:deploy`（先自检再部署）；测试环境使用 `npm run backend:deploy:test`（读取本机 `wrangler.test.jsonc`）。
 
-`backend:doctor` 会检查 D1 与必需 vars 是否是占位符：`POLICY_AUD` 缺失只警告，其余必需值缺失报错。测试配置会读取同目录的生产 `wrangler.jsonc`：存在时比较 Worker 名、D1 ID 与 D1 名称；不存在或生产值未填时只警告，说明未做隔离比对。`routes` 支持 `custom_domain`、`zone_name` 或 `zone_id`。设置 `CLOUDFLARE_API_TOKEN` 与账号 ID 时，还会只读检查 D1、Pages 项目和 Access 应用是否存在；Token 缺少对应权限或未设置时标注“未检查”，不会打印 secret。
+`npm run backend:init -- --d1-id <database_id>` 可把 `wrangler d1 create` 返回的 id 自动回填到 `wrangler.jsonc`（只替换占位符，不覆盖已有值）。`backend:doctor` 会检查 D1 与必需 vars 是否是占位符：`POLICY_AUD` 缺失只警告，其余必需值缺失报错。测试配置会读取同目录的生产 `wrangler.jsonc`：存在时比较 Worker 名、D1 ID 与 D1 名称；不存在或生产值未填时只警告，说明未做隔离比对。`routes` 支持 `custom_domain`、`zone_name` 或 `zone_id`。设置 `CLOUDFLARE_API_TOKEN` 与账号 ID 时，还会只读检查 D1、Pages 项目（含生产环境变量名是否齐全，只查名不读 secret 值）和 Access 应用（含身份 allow 与 Service Auth 策略）是否存在；`BUILD_TOKEN` 与 Pages `MENAV_BUILD_TOKEN` 的值一致性无法远程核对，doctor 只确认两处都已设置。Token 缺少对应权限或未设置时标注“未检查”，不会打印 secret。
 
 `admin/` 静态资源通过 Wrangler ASSETS 随 Worker 一起部署，包括图标选择器依赖的 Font Awesome 字体与图标清单；`run_worker_first` 保证资源返回前先鉴权。
 
@@ -76,7 +76,7 @@ npx wrangler secret put BUILD_TOKEN
 ## 四、Access 与管理台
 
 1. 为后台域名创建 Access Self-hosted 应用，策略仅允许管理员身份。
-2. 管理台全部静态资源（`/`、`/index.html`、`/app.js`、`/style.css`、`/vendor/*`、`/icons/*`）和管理 `/api/*` 走该应用。Worker 再验证 JWT 的签名、issuer、audience 和过期时间，并要求 `sub` 为非空字符串且不含 `common_name`：管理 API 只接受身份型令牌，Access Service Token 形状的令牌即使能通过 Access 也会被 Worker 以 403 拒绝。从 `workers.dev` 直连也不能绕过验证。后台 API 与 HTML 响应设置 `Cache-Control: no-store`；`app.js`、`style.css` 等静态资源使用 `private, max-age=300`。
+2. 管理台全部静态资源（`/`、`/index.html`、`/app.js`、`/style.css`、`/vendor/*`、`/icons/*`）和管理 `/api/*` 走该应用。Worker 再验证 JWT 的签名、issuer、audience 和过期时间，并要求 `sub` 为非空字符串且不含 `common_name`：管理 API 只接受身份型令牌，Access Service Token 形状的令牌即使能通过 Access 也会被 Worker 以 403 拒绝。从 `workers.dev` 直连也不能绕过验证。后台 API 与 HTML 响应设置 `Cache-Control: no-store`；`app.js`、`style.css`、字体、图标等静态资源统一使用 `private, max-age=300` 并支持 ETag 条件请求（未变化返回 304）。CSP 的 `script-src` 已收紧为 `'self'`（主题脚本独立为 `admin/theme-init.js`，favicon 回退改事件委托）。
 3. `/build/snapshot` 需要独立 Bearer 凭证到达 Worker。实测可行做法：在 Access 应用内新增一条 **Service Auth（`decision: non_identity`）** 策略，Include 选 `Any Access Service Token`；再建一个 Service Token，把其 Client ID/Secret 配到 Pages 构建环境（`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`），`build-snapshot` 会在请求里带上这两个头。Worker 仍执行构建 Token 校验。构建路径只使用这套独立 Service Auth 加 `BUILD_TOKEN`，不能调用管理 API。注意：Access 策略的 `exclude` 语义是「拒绝」而非「放行」，且 `allow` 策略即使带 Service Token 也会要求登录——必须用 Service Auth 才能让服务身份免登录通过。
 4. 公开站使用 Pages 的独立域名，保持匿名访问。
 
@@ -141,6 +141,7 @@ npm run backend:dev:local              # 本地 Worker + 本地 D1
 - `PUT /api/settings/site` 的合并结果与当前配置相同时不递增 revision；空 patch 仍按 `If-Match` 校验并发。
 - `GET /api/export` 导出 `{ schemaVersion, revision, updatedAt, settings, pages }`；可在“数据与备份”下载备份或导回。
 - `POST /api/seed` 整体替换页面、分类、站点和配置。只要已有页面，必须 `?reset=1`，包括只有书签页面的情况。原备份的 revision 不会倒退当前库版本；恢复作为一次新编辑提交。
+- 替换类操作（`POST /api/seed` 覆盖、`POST /api/bookmarks` 替换已有书签页）执行前自动把当前导出快照存入历史表，只保留最近 5 份；`GET /api/history` 列出历史，`GET /api/history/:id` 取回原始 JSON，可经 seed 导入恢复（恢复作为一次新编辑提交）。历史写入失败时不执行替换。
 - `POST /api/bookmarks` 接收 `{ html }`。有效导入整体替换固定 `bookmarks` 页的分类和站点；其他页面保留。空或全为不安全 URL 的输入返回 422，原数据不变。MarksVault Service Token 直推不在本期范围。
 - `hidden` 只隐藏导航，链接与搜索仍可访问。`foldable=false` 禁止收起该分类，未指定时保持静态站默认的可折叠行为。
 - JSON 请求体最多 16 MB；书签 HTML 最多 8 MB；单条序列化导入记录最多约 900 KB、每类最多 8 MB；发布快照最多 8 MB。单张种子图片最多 500 KB（库内按 `asset:<path>` 独立成行，`GET /api/settings` 与导出仍返回单个 `assets` 对象）。超限返回明确错误，事务不部分写入。
@@ -153,6 +154,8 @@ npm run backend:dev:local              # 本地 Worker + 本地 D1
 - 旧的 `wrangler.jsonc` 如果还保留 `env.staging`，现在不会再被读取；请删除该段，测试环境改用 `wrangler.test.jsonc`。
 - 旧的本地调试方式是在生产 `wrangler.jsonc` 里清空 `TEAM_DOMAIN`、`POLICY_AUD` 再运行 `backend:dev`。现在请改用 `npm run backend:init -- --with-local` 与 `npm run backend:dev:local`；生产配置的必需值不会再被清空。
 - 旧的 `wrangler.test.jsonc` 如果只包含 staging 段，可以保留；补一份同目录的 `wrangler.jsonc` 后会执行生产隔离比较，缺失时只警告。
+
+动态 → 静态迁移：从后台导出备份 JSON（或取历史快照）后，运行 `npm run backend:export-yaml -- <导出JSON路径>` 可还原为 `config/user/` 的 `site.yml` 与 `pages/*.yml`，图片写回原相对路径；`externalData` 衍生缓存不导出，静态构建会重新同步。
 
 ## 九、构建与验证
 
