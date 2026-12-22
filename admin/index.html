@@ -9,21 +9,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236a89c9'/%3E%3Cpath d='M16 6l2.6 7.4L26 16l-7.4 2.6L16 26l-2.6-7.4L6 16l7.4-2.6z' fill='%230e0f11'/%3E%3C/svg%3E"
     />
-    <script>
-      // 首帧前落定主题,避免浅色用户先看到深色再闪成浅色。
-      (function () {
-        var saved = null;
-        try {
-          saved = localStorage.getItem('admin-theme');
-        } catch (e) {
-          // 存储被禁用时按系统主题渲染。
-        }
-        var light = saved
-          ? saved === 'light'
-          : window.matchMedia('(prefers-color-scheme: light)').matches;
-        if (light) document.documentElement.classList.add('light-theme');
-      })();
-    </script>
+    <script src="./theme-init.js"></script>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
@@ -219,6 +205,16 @@
                   从 Chrome、Firefox 或 Safari 导出的 HTML 替换「书签」页内容。
                 </p>
                 <button type="button" class="btn" data-action="import">导入书签</button>
+              </div>
+            </article>
+            <article class="card data-card">
+              <header class="card-head"><h3 class="card-title">历史快照与回滚</h3></header>
+              <div class="card-body">
+                <p class="card-desc">
+                  替换类操作前自动保留最近 5 份快照。回滚会先备份当前内容，再恢复所选快照并触发发布。
+                </p>
+                <div id="history-list" role="status" aria-live="polite">加载中…</div>
+                <button type="button" class="btn" data-action="history-refresh">刷新历史</button>
               </div>
             </article>
             <article class="card data-card">

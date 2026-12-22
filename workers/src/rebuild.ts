@@ -82,7 +82,31 @@ const JOB_TIMEOUT_MS = 30 * 60_000;
 /** 只有生产部署和构建产物中的版本标记都匹配，才推进 published_revision。 */
 export async function reconcilePublication(db: D1Database, env: Env): Promise<void> {
   const job = await currentJob(db);
-  if (!job || !isActive(job) || !publicationWired(env)) return;
+  if (!publicationWired(env)) return;
+  if (!job || !isActive(job)) {
+    // 无进行中任务时与 Pages 实际生产部署对齐：管理员在 Pages 控制台回滚后，
+    // canonical deployment 的产物标记即公开站真实版本，据此修正
+    // published_revision，避免后台显示与公开站不一致。核对失败不改状态。
+    try {
+      const project = await pagesApi<{ canonical_deployment?: Deployment }>(env);
+      const canonical = project.canonical_deployment;
+      if (!canonical?.url) return;
+      const response = await fetch(new URL('/menav-build.json', canonical.url), {
+        signal: AbortSignal.timeout(10_000),
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const marker = (await response.json()) as { revision?: unknown };
+      if (typeof marker.revision !== 'number' || marker.revision < 0) return;
+      await db
+        .prepare('UPDATE content_state SET published_revision = ? WHERE id = 1')
+        .bind(marker.revision)
+        .run();
+    } catch {
+      // Pages API 抖动时保留原状态，下次打开后台再核对。
+    }
+    return;
+  }
   // 覆盖 dispatching 与 building：Pages API 持续失败时也必须释放发布槽。
   const startedAt = Date.parse(job.created_at);
   if (Number.isFinite(startedAt) && Date.now() - startedAt > JOB_TIMEOUT_MS) {

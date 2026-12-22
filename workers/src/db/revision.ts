@@ -3,8 +3,8 @@ import type { Context, Next } from 'hono';
 import type { Env } from '../types';
 import { ApiError } from '../errors';
 
-export type AdminContext = Context<{ Bindings: Env; Variables: { revision: number } }>;
-export type AdminEnv = { Bindings: Env; Variables: { revision: number } };
+export type AdminContext = Context<{ Bindings: Env; Variables: { revision: number; actor?: string } }>;
+export type AdminEnv = { Bindings: Env; Variables: { revision: number; actor?: string } };
 
 export function revisionTag(revision: number): string {
   return `"${revision}"`;

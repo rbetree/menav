@@ -1,4 +1,17 @@
 'use strict';
+// favicon 加载失败时回退到首字母。用捕获阶段事件委托代替内联 onerror,
+// 以便 CSP script-src 不再需要 'unsafe-inline'(error 事件不冒泡,必须捕获)。
+document.addEventListener(
+  'error',
+  function (event) {
+    var img = event.target;
+    if (img && img.tagName === 'IMG' && img.dataset && img.dataset.faviconFallback) {
+      img.replaceWith(document.createTextNode(img.dataset.faviconFallback));
+    }
+  },
+  true
+);
+
 
 /* ============================================================
    menav 动态后台管理前端(形态二)
@@ -581,7 +594,7 @@ function faviconHtml(s) {
     return (
       '<span class="site-favicon"><img src="' +
       esc(imgSrc) +
-      '" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode(this.dataset.fallback))" data-fallback="' +
+      '" alt="" loading="lazy" data-favicon-fallback="' +
       fallback +
       '" /></span>'
     );
@@ -1954,6 +1967,58 @@ function showPage(page) {
 
 function showDataPage() {
   showPage('data');
+  loadHistory();
+}
+
+/* ---------- 历史快照与一键回滚 ---------- */
+async function loadHistory() {
+  const box = document.getElementById('history-list');
+  if (!box) return;
+  const r = await api('GET', '/api/history');
+  if (!Array.isArray(r)) {
+    box.textContent = '历史快照暂不可用：' + writeErr(r);
+    return;
+  }
+  if (!r.length) {
+    box.textContent = '暂无历史快照（导入备份或书签替换前会自动保存）。';
+    return;
+  }
+  box.innerHTML = r
+    .map(
+      (item) =>
+        '<p class="field-hint">#' +
+        item.id +
+        ' · 版本 ' +
+        item.revision +
+        ' · ' +
+        escHtml(item.reason) +
+        ' · ' +
+        escHtml(new Date(item.createdAt).toLocaleString()) +
+        ' <button type="button" class="btn btn-sm" data-action="history-rollback" data-id="' +
+        item.id +
+        '">回滚到此快照</button></p>'
+    )
+    .join('');
+}
+
+async function rollbackHistory(id) {
+  const r = await api('POST', '/api/history/' + id + '/rollback', {});
+  if (!r.ok) {
+    toast('回滚失败：' + writeErr(r), 'error');
+    return;
+  }
+  toast(
+    r.publish && r.publish.wired === false
+      ? '已恢复快照，发布服务未配置，公开站未更新'
+      : '已恢复快照并触发发布，发布状态将自动更新',
+    'success'
+  );
+  settingsCache = null;
+  settingsEtag = null;
+  if (r.etag) stateEtag = r.etag;
+  await loadState({ silent: true });
+  await loadHistory();
+  loadPublishStatus();
 }
 
 function showTreePage() {
@@ -2368,6 +2433,18 @@ function bindEvents() {
         break;
       case 'seed':
         openSeedImport();
+        break;
+      case 'history-refresh':
+        await loadHistory();
+        break;
+      case 'history-rollback':
+        openConfirmDialog(
+          '确定回滚到历史快照 #' +
+            btn.dataset.id +
+            '？当前内容会先自动备份，恢复后将触发发布。',
+          () => rollbackHistory(btn.dataset.id),
+          '确认回滚'
+        );
         break;
       case 'add-page':
         openPageForm(null);

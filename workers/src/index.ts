@@ -10,11 +10,12 @@ import { reorderRoutes } from './routes/reorder';
 import { pagesRoutes } from './routes/pages';
 import { categoriesRoutes } from './routes/categories';
 import { sitesRoutes } from './routes/sites';
-import { seedRoutes } from './routes/seed';
 import { settingsRoutes } from './routes/settings';
 import { bookmarksRoutes } from './routes/bookmarks';
 import { rebuildRoutes } from './routes/rebuild';
-import { publishStatus, reconcilePublication, buildSnapshot } from './rebuild';
+import { publishStatus, reconcilePublication, buildSnapshot, rebuildSnapshot, NotWiredError } from './rebuild';
+import { listHistory, loadHistorySnapshot, saveHistorySnapshot } from './db/history';
+import { seedRoutes, applySeed } from './routes/seed';
 
 const app = new Hono<{ Bindings: Env }>();
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -82,17 +83,41 @@ admin.use('*', async (c, next) => {
   // ASSETS 会返回自身的缓存头，必须在最终响应上覆盖；
   // 管理台承载 Access 会话,补齐安全响应头抵御点击劫持与 MIME 嗅探。
   const path = c.req.path;
-  const cacheable = path.endsWith('.js') || path.endsWith('.css');
+  // 管理台静态资源(JS/CSS/字体/图标/清单)统一 private 缓存;HTML 与 API 仍 no-store。
+  const cacheable = /\.(?:js|css|woff2?|ttf|otf|png|jpe?g|svg|ico|json)$/.test(path);
   c.header('Cache-Control', cacheable ? 'private, max-age=300' : 'no-store');
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'no-referrer');
   c.header(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
   );
+  // ASSETS 已带 ETag 时支持条件请求,未变化直接 304,省去重复传输 app.js/style.css。
+  const etag = c.res.headers.get('etag');
+  if (cacheable && etag && c.req.header('if-none-match') === etag) {
+    c.res = new Response(null, { status: 304, headers: c.res.headers });
+  }
 });
 admin.use('*', authMiddleware);
+
+// 审计：成功的写操作记录操作者/方法/路径，只保留最近 500 条；
+// 审计写入失败不阻断业务（仅记录日志），避免审计表异常拖垮管理台。
+admin.use('/api/*', async (c, next) => {
+  await next();
+  if (!WRITE_METHODS.has(c.req.method) || c.res.status >= 400) return;
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare('INSERT INTO audit_log (actor, method, path, created_at) VALUES (?, ?, ?, ?)')
+        .bind(c.get('actor') ?? 'unknown', c.req.method, c.req.path, new Date().toISOString()),
+      c.env.DB.prepare(
+        'DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log ORDER BY id DESC LIMIT -1 OFFSET 500)'
+      ),
+    ]);
+  } catch (error) {
+    console.error('审计日志写入失败', { name: error instanceof Error ? error.name : 'unknown' });
+  }
+});
 
 // CSRF 纵深:Access 会话 cookie 默认可被跨站携带,写操作强制同源 + JSON Content-Type。
 // (跨站表单只能发出 application/x-www-form-urlencoded 等简单类型,无法伪造 application/json)
@@ -165,6 +190,42 @@ admin.get('/api/settings', async (c) => {
   return c.json(settings);
 });
 admin.get('/api/export', async (c) => c.json(await loadSnapshot(c.env.DB)));
+// 替换类操作前的自动历史快照(最近 5 份):列表 + 取回原始 JSON,可经 seed 导入恢复。
+admin.get('/api/history', async (c) => c.json(await listHistory(c.env.DB)));
+admin.get('/api/history/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, '历史快照 id 无效');
+  const data = await loadHistorySnapshot(c.env.DB, id);
+  return c.body(data, 200, { 'Content-Type': 'application/json; charset=utf-8' });
+});
+/**
+ * 一键回滚语义：把历史快照作为一次新编辑恢复（先把当前内容存为
+ * rollback-backup 历史，保留最近 5 份），随后触发发布；published_revision
+ * 不预先改写，只在 Pages 部署成功且产物标记核对通过后由
+ * reconcilePublication 推进，与 Pages 实际状态保持一致。发布未配置时
+ * 内容已恢复、公开站不变，响应 wired=false 明确告知。
+ */
+admin.post('/api/history/:id/rollback', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, '历史快照 id 无效');
+  const data = await loadHistorySnapshot(c.env.DB, id);
+  let snapshot: Record<string, unknown>;
+  try {
+    snapshot = JSON.parse(data) as Record<string, unknown>;
+  } catch {
+    throw new ApiError(500, '历史快照数据损坏，无法回滚');
+  }
+  await saveHistorySnapshot(c.env.DB, 'rollback-backup');
+  const result = await applySeed(c, snapshot, { reset: true, skipHistory: true });
+  let publish: unknown = null;
+  try {
+    publish = await rebuildSnapshot(c.env.DB, c.env, { force: true });
+  } catch (error) {
+    if (!(error instanceof NotWiredError)) throw error;
+    publish = { ok: false, wired: false };
+  }
+  return c.json({ ok: true, rolledBackTo: id, ...result, publish });
+});
 admin.get('/api/publish-status', async (c) => {
   // Pages API 抖动不应让本地状态不可读;核对失败时附带 reconcileError 交由前端提示。
   let reconcileError: string | undefined;
@@ -194,7 +255,24 @@ app.get('*', async (c) => {
   return c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound();
 });
 
-// 发布只由管理员通过 /api/rebuild 手动触发，不注册定时任务。
+/**
+ * 定时重建（可选，默认关）：仅当 SCHEDULED_REBUILD='1' 且 wrangler 配置了
+ * cron 触发器时，scheduled 才强制重建以刷新 RSS/外部数据；未启用时直接返回。
+ */
 export default {
   fetch: app.fetch,
+  async scheduled(_event: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
+    if (env.SCHEDULED_REBUILD !== '1') return;
+    ctx.waitUntil(
+      (async () => {
+        await ensureSchema(env);
+        await rebuildSnapshot(env.DB, env, { force: true });
+      })().catch((error) => {
+        console.error('定时重建失败', {
+          name: error instanceof Error ? error.name : 'unknown',
+          message: error instanceof Error ? error.message : String(error),
+        });
+      })
+    );
+  },
 };

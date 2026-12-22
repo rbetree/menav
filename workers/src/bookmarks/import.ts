@@ -6,6 +6,7 @@ import {
 } from '../../../src/lib/bookmarks/parser-core';
 import { sanitizeHttpUrl } from '../safe-url';
 import { commitRevision } from '../db/revision';
+import { saveHistorySnapshot } from '../db/history';
 import { insertRows } from '../db/bulk';
 import { ApiError } from '../errors';
 
@@ -131,6 +132,8 @@ export async function importBookmarks(
     ),
   ];
   if (statements.length > 24) throw new ApiError(413, '书签过大，无法在一个事务内导入');
+  // 已有书签页将被整体替换时,先存一份历史快照(保留最近 5 份)。
+  if (existing) await saveHistorySnapshot(db, 'bookmarks-replace');
   await commitRevision(db, revision, statements);
   return {
     pageId: BOOKMARKS_PAGE_ID,
