@@ -363,8 +363,7 @@ async function checkAccessPolicies(
   accountId: string,
   app: unknown
 ) {
-  const appId =
-    app && typeof app === 'object' ? (app as Record<string, unknown>).id : undefined;
+  const appId = app && typeof app === 'object' ? (app as Record<string, unknown>).id : undefined;
   if (typeof appId !== 'string' || !appId) {
     add('info', 'Access 策略未检查：应用响应未包含 id');
     return;

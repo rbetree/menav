@@ -5,14 +5,28 @@ import { ApiError } from '../errors';
 /** 替换类操作前自动保留的导出快照份数（维护者定案：3-5 份，取 5）。 */
 export const HISTORY_LIMIT = 5;
 
-// 单行序列化记录上限约 900 KB，快照按 500K 字符分片存入 history_chunks。
-const CHUNK_SIZE = 500_000;
+// 与发布快照分块一致按字节切分，避免中文等多字节字符撑破单行/单参数上限。
+const CHUNK_BYTES = 700_000;
 
 export interface HistoryEntry {
   id: number;
   reason: string;
   revision: number;
   createdAt: string;
+}
+
+async function deleteHistoryRow(db: D1Database, id: number): Promise<void> {
+  // 分开清理，分片表写入失败时仍要删掉主记录，避免留下无分片的孤立历史。
+  try {
+    await db.prepare('DELETE FROM history_chunks WHERE history_id = ?').bind(id).run();
+  } catch {
+    // 分片可能本就未写入。
+  }
+  try {
+    await db.prepare('DELETE FROM content_history WHERE id = ?').bind(id).run();
+  } catch {
+    // 清理失败时 listHistory 会隐藏无分片的主记录。
+  }
 }
 
 /**
@@ -34,37 +48,47 @@ export async function saveHistorySnapshot(
     .bind(reason, snapshot.revision, createdAt)
     .run();
   const id = Number(inserted.meta.last_row_id);
+  const bytes = new TextEncoder().encode(data);
+  const decoder = new TextDecoder();
   const chunks: string[] = [];
-  for (let offset = 0; offset < data.length; offset += CHUNK_SIZE) {
-    chunks.push(data.slice(offset, offset + CHUNK_SIZE));
+  for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+    const end = Math.min(offset + CHUNK_BYTES, bytes.length);
+    chunks.push(decoder.decode(bytes.slice(offset, end), { stream: end < bytes.length }));
   }
-  await db.batch([
-    ...chunks.map((chunk, part) =>
+  try {
+    await db.batch([
+      ...chunks.map((chunk, part) =>
+        db
+          .prepare('INSERT INTO history_chunks (history_id, part, data) VALUES (?, ?, ?)')
+          .bind(id, part, chunk)
+      ),
+      // 只保留最近 HISTORY_LIMIT 份：先删分片，再删主记录。
       db
-        .prepare('INSERT INTO history_chunks (history_id, part, data) VALUES (?, ?, ?)')
-        .bind(id, part, chunk)
-    ),
-    // 只保留最近 HISTORY_LIMIT 份：先删分片，再删主记录。
-    db
-      .prepare(
-        `DELETE FROM history_chunks WHERE history_id IN
-          (SELECT id FROM content_history ORDER BY id DESC LIMIT -1 OFFSET ?)`
-      )
-      .bind(HISTORY_LIMIT),
-    db
-      .prepare(
-        `DELETE FROM content_history WHERE id IN
-          (SELECT id FROM content_history ORDER BY id DESC LIMIT -1 OFFSET ?)`
-      )
-      .bind(HISTORY_LIMIT),
-  ]);
+        .prepare(
+          `DELETE FROM history_chunks WHERE history_id IN
+            (SELECT id FROM content_history ORDER BY id DESC LIMIT -1 OFFSET ?)`
+        )
+        .bind(HISTORY_LIMIT),
+      db
+        .prepare(
+          `DELETE FROM content_history WHERE id IN
+            (SELECT id FROM content_history ORDER BY id DESC LIMIT -1 OFFSET ?)`
+        )
+        .bind(HISTORY_LIMIT),
+    ]);
+  } catch (error) {
+    await deleteHistoryRow(db, id);
+    throw error;
+  }
   return { id, reason, revision: snapshot.revision, createdAt };
 }
 
 export async function listHistory(db: D1Database): Promise<HistoryEntry[]> {
   const rows = await db
     .prepare(
-      'SELECT id, reason, revision, created_at FROM content_history ORDER BY id DESC LIMIT ?'
+      `SELECT id, reason, revision, created_at FROM content_history
+        WHERE EXISTS (SELECT 1 FROM history_chunks WHERE history_id = content_history.id)
+        ORDER BY id DESC LIMIT ?`
     )
     .bind(HISTORY_LIMIT)
     .all<{ id: number; reason: string; revision: number; created_at: string }>();

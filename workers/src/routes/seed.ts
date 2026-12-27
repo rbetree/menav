@@ -32,12 +32,12 @@ seedRoutes.post('/', async (c) => {
 
 /**
  * 整体替换的共享实现：seed 导入与历史回滚共用同一条校验与写入路径。
- * skipHistory 时由调用方负责在替换前保存当前快照（如回滚先存 rollback-backup）。
+ * 历史快照在校验全部通过后、覆盖前保存；回滚通过 historyReason 记为 rollback-backup。
  */
 export async function applySeed(
   c: AdminContext,
   body: Record<string, unknown>,
-  opts: { reset: boolean; skipHistory?: boolean }
+  opts: { reset: boolean; historyReason?: string }
 ): Promise<{ pages: number; categories: number; sites: number }> {
   if (!Array.isArray(body.pages) || body.pages.length === 0)
     throw new ApiError(400, 'pages 必须是非空数组');
@@ -210,7 +210,7 @@ export async function applySeed(
   // 留出版本检查等查询余量，避免突破 D1 Free 单请求查询配额。
   if (statements.length > 24) throw new ApiError(413, '种子过大，无法在一个事务内导入');
   // 校验全部通过后、覆盖前先存一份历史快照(保留最近 5 份),存失败则不替换。
-  if (existing && !opts.skipHistory) await saveHistorySnapshot(db, 'seed-replace');
+  if (existing) await saveHistorySnapshot(db, opts.historyReason ?? 'seed-replace');
   await commitEdit(c, statements);
   return { pages: pages.length, categories: categories.length, sites: sites.length };
 }

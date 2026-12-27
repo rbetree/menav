@@ -22,7 +22,7 @@
 
 首次部署需要创建四类资源（D1、Worker、Access、Pages），并配置两个 Worker secret、五个 Pages 环境变量（其中两个 secret）。完整清单见下一节。
 
-安装向导 `npm run backend:setup` 可用 Cloudflare API 自动创建 D1、Pages 项目、Access 应用与策略、Service Token，生成 `BUILD_TOKEN` 并双写 Worker secret 与 Pages 环境变量，再回填 `wrangler.jsonc` 非密配置。Token 只从环境变量 `CLOUDFLARE_API_TOKEN` 读取或交互输入，不写入仓库、不打印日志；`--dry-run` 只打印计划。用法：`npm run backend:setup -- --account-id <id> --team-domain <https://team.cloudflareaccess.com> --admin-email <邮箱> [--github-repo <owner/repo>]`。Pages 接 Git 源码前需先在 Cloudflare Dashboard 授权 GitHub App；Worker 本体仍由 `npm run backend:deploy` 部署。
+安装向导 `npm run backend:setup` 可用 Cloudflare API 创建或复用 D1、Pages 项目、Access 应用及身份/Service Auth 策略，读取 workers.dev 子域并回填 `wrangler.jsonc` 非密配置，再生成 `BUILD_TOKEN` 并双写 Worker secret 与 Pages 环境变量（Service Token 按需轮换）。Worker 尚未部署时向导会先完成资源与配置回填并提示先部署，部署后重新运行即可完成双写。Token 只从环境变量 `CLOUDFLARE_API_TOKEN` 读取或交互隐藏输入，不写入仓库、不打印日志；`--dry-run` 只打印计划。用法：`npm run backend:setup -- --account-id <id> --team-domain <https://team.cloudflareaccess.com> --admin-email <邮箱> [--worker-subdomain <subdomain>] [--github-repo <owner/repo>]`。Pages 接 Git 源码前需先在 Cloudflare Dashboard 授权 GitHub App；Worker 本体仍由 `npm run backend:deploy` 部署。
 
 > Worker 默认使用 `workers.dev` 域名。自定义域属于可选的 Cloudflare Dashboard 配置；`wrangler.example.jsonc` 里有注释掉的 `routes` 示例，支持 `custom_domain`、`zone_name` 或 `zone_id`，取消注释并填写后生效，`backend:doctor` 会校验格式。
 
@@ -144,7 +144,7 @@ npm run backend:dev:local              # 本地 Worker + 本地 D1
 - `GET /api/export` 导出 `{ schemaVersion, revision, updatedAt, settings, pages }`；可在“数据与备份”下载备份或导回。
 - `POST /api/seed` 整体替换页面、分类、站点和配置。只要已有页面，必须 `?reset=1`，包括只有书签页面的情况。原备份的 revision 不会倒退当前库版本；恢复作为一次新编辑提交。
 - 替换类操作（`POST /api/seed` 覆盖、`POST /api/bookmarks` 替换已有书签页）执行前自动把当前导出快照存入历史表，只保留最近 5 份；`GET /api/history` 列出历史，`GET /api/history/:id` 取回原始 JSON。历史写入失败时不执行替换。
-- 一键回滚：管理台「数据与备份 → 历史快照与回滚」或 `POST /api/history/:id/rollback`。语义：先把当前内容存为 `rollback-backup` 历史，再把所选快照作为一次新编辑恢复并触发发布；`published_revision` 不预先改写，只在 Pages 部署成功且产物标记核对通过后推进，与 Pages 实际状态一致。发布未配置时内容已恢复、公开站不变，响应 `publish.wired=false`。
+- 一键回滚：管理台「数据与备份 → 历史快照与回滚」或 `POST /api/history/:id/rollback`。语义：先校验所选快照，通过后把当前内容存为 `rollback-backup` 历史，再把快照作为一次新编辑恢复并触发发布；`published_revision` 不预先改写，只在 Pages 部署成功且产物标记核对通过后推进，与 Pages 实际状态一致。发布未配置时内容已恢复、公开站不变，响应 `publish.wired=false`；发布触发失败时内容已恢复，响应 `publish.ok=false`。
 - 多管理员与审计：可选 `ADMIN_EMAILS`（逗号分隔）开启邮箱白名单二次校验，未设置保持单管理员行为；成功写操作记录到 `audit_log`（操作者/方法/路径，只保留最近 500 条），审计写入失败不阻断业务。
 - 定时重建（可选，默认关）：`wrangler.jsonc` 的 `triggers.crons` 配置 cron 且 vars 设 `SCHEDULED_REBUILD=1` 时，Worker 定时强制重建以刷新 RSS/外部数据；任一未配置都不触发。
 - `POST /api/bookmarks` 接收 `{ html }`。有效导入整体替换固定 `bookmarks` 页的分类和站点；其他页面保留。空或全为不安全 URL 的输入返回 422，原数据不变。MarksVault Service Token 直推不在本期范围。
@@ -198,7 +198,7 @@ npm run test:browser
 
 - **Worker**：`npx wrangler versions list` 查看历史，`npx wrangler rollback <version-id>` 回退。测试环境使用本地配置时补 `--config wrangler.test.jsonc --env staging`。
 - **Pages**：`POST /accounts/{id}/pages/projects/{project}/deployments/{deployment_id}/rollback`，或控制台操作。
-- Pages 控制台回滚会移动 `canonical_deployment`；无进行中发布任务时，后台核对（`GET /api/publish-status`）会读取 canonical 部署的 `menav-build.json` 并把 `published_revision` 修正为产物真实版本，后台显示与公开站自动对齐。有在途任务时仍以任务核对为准。内容回滚优先用管理台一键回滚（见第八节）。
+- Pages 控制台回滚会移动 `canonical_deployment`；无进行中发布任务时，后台核对（`GET /api/publish-status`）会读取 canonical 部署的 `menav-build.json` 并把 `published_revision` 修正为产物真实版本；若该部署不是最近发布任务的部署，同时把构建序号标记为待发布，后台显示与公开站自动对齐。有在途任务时仍以任务核对为准。内容回滚优先用管理台一键回滚（见第八节）。
 
 回滚或发布后运行只读核对：
 
@@ -236,13 +236,13 @@ npx wrangler secret put CF_API_TOKEN
 
 ## 十一、常见问题
 
-| 现象                               | 原因                                      | 处理                                                                             |
-| ---------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------- |
-| 本地 `wrangler dev` 改动了线上数据 | 用了生产配置，D1 绑定带 `remote: true`    | 改用 `npm run backend:dev:local`；需要远端库时先导出备份                         |
-| 登录后台一直要求登录               | Access 的 `allow` 策略不认 Service Token  | 为构建路径使用 Service Auth（`decision: non_identity`）                          |
-| 首次发布失败                       | Pages 环境变量或 Service Token 未配齐     | 对照第六节检查清单逐项核对                                                       |
-| 发布后公开站没变化                 | 只改了 D1，没有新发布                     | 在后台点击「立即发布」，或用用户会话调用 `POST /api/rebuild`；代码变化需强制重建 |
-| 部署前检查报占位符                 | `wrangler.jsonc` 仍是示例值               | 填入 D1 id、团队地址、账号与 Pages 项目名；AUD 可在 Access 创建后补齐            |
-| Pages 构建提示 Node 版本不符       | 未设置 `NODE_VERSION`                     | 在 Pages 环境变量中设置 `NODE_VERSION=24`                                        |
-| 后台看不到未发布状态               | 发布完成后关闭了后台                      | 下次打开后台会自动核对并更新                                                     |
-| Pages 回滚后后台版本对不上         | 尚未触发核对                              | 打开后台或请求 `GET /api/publish-status` 自动对齐；仍不一致运行 `npm run backend:verify` |
+| 现象                               | 原因                                     | 处理                                                                                     |
+| ---------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 本地 `wrangler dev` 改动了线上数据 | 用了生产配置，D1 绑定带 `remote: true`   | 改用 `npm run backend:dev:local`；需要远端库时先导出备份                                 |
+| 登录后台一直要求登录               | Access 的 `allow` 策略不认 Service Token | 为构建路径使用 Service Auth（`decision: non_identity`）                                  |
+| 首次发布失败                       | Pages 环境变量或 Service Token 未配齐    | 对照第六节检查清单逐项核对                                                               |
+| 发布后公开站没变化                 | 只改了 D1，没有新发布                    | 在后台点击「立即发布」，或用用户会话调用 `POST /api/rebuild`；代码变化需强制重建         |
+| 部署前检查报占位符                 | `wrangler.jsonc` 仍是示例值              | 填入 D1 id、团队地址、账号与 Pages 项目名；AUD 可在 Access 创建后补齐                    |
+| Pages 构建提示 Node 版本不符       | 未设置 `NODE_VERSION`                    | 在 Pages 环境变量中设置 `NODE_VERSION=24`                                                |
+| 后台看不到未发布状态               | 发布完成后关闭了后台                     | 下次打开后台会自动核对并更新                                                             |
+| Pages 回滚后后台版本对不上         | 尚未触发核对                             | 打开后台或请求 `GET /api/publish-status` 自动对齐；仍不一致运行 `npm run backend:verify` |

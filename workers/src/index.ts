@@ -13,8 +13,14 @@ import { sitesRoutes } from './routes/sites';
 import { settingsRoutes } from './routes/settings';
 import { bookmarksRoutes } from './routes/bookmarks';
 import { rebuildRoutes } from './routes/rebuild';
-import { publishStatus, reconcilePublication, buildSnapshot, rebuildSnapshot, NotWiredError } from './rebuild';
-import { listHistory, loadHistorySnapshot, saveHistorySnapshot } from './db/history';
+import {
+  publishStatus,
+  reconcilePublication,
+  buildSnapshot,
+  rebuildSnapshot,
+  NotWiredError,
+} from './rebuild';
+import { listHistory, loadHistorySnapshot } from './db/history';
 import { seedRoutes, applySeed } from './routes/seed';
 
 const app = new Hono<{ Bindings: Env }>();
@@ -84,7 +90,10 @@ admin.use('*', async (c, next) => {
   // 管理台承载 Access 会话,补齐安全响应头抵御点击劫持与 MIME 嗅探。
   const path = c.req.path;
   // 管理台静态资源(JS/CSS/字体/图标/清单)统一 private 缓存;HTML 与 API 仍 no-store。
-  const cacheable = /\.(?:js|css|woff2?|ttf|otf|png|jpe?g|svg|ico|json)$/.test(path);
+  const cacheable =
+    !path.startsWith('/api/') &&
+    !path.startsWith('/build/') &&
+    /\.(?:js|css|woff2?|ttf|otf|png|jpe?g|svg|ico|json)$/.test(path);
   c.header('Cache-Control', cacheable ? 'private, max-age=300' : 'no-store');
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
@@ -95,7 +104,17 @@ admin.use('*', async (c, next) => {
   );
   // ASSETS 已带 ETag 时支持条件请求,未变化直接 304,省去重复传输 app.js/style.css。
   const etag = c.res.headers.get('etag');
-  if (cacheable && etag && c.req.header('if-none-match') === etag) {
+  const ifNoneMatch = c.req.header('if-none-match');
+  const normalizeTag = (value: string) => value.trim().replace(/^W\//, '');
+  if (
+    cacheable &&
+    etag &&
+    ifNoneMatch &&
+    ifNoneMatch.split(',').some((part) => {
+      const value = part.trim();
+      return value === '*' || normalizeTag(value) === normalizeTag(etag);
+    })
+  ) {
     c.res = new Response(null, { status: 304, headers: c.res.headers });
   }
 });
@@ -108,8 +127,9 @@ admin.use('/api/*', async (c, next) => {
   if (!WRITE_METHODS.has(c.req.method) || c.res.status >= 400) return;
   try {
     await c.env.DB.batch([
-      c.env.DB.prepare('INSERT INTO audit_log (actor, method, path, created_at) VALUES (?, ?, ?, ?)')
-        .bind(c.get('actor') ?? 'unknown', c.req.method, c.req.path, new Date().toISOString()),
+      c.env.DB.prepare(
+        'INSERT INTO audit_log (actor, method, path, created_at) VALUES (?, ?, ?, ?)'
+      ).bind(c.get('actor') ?? 'unknown', c.req.method, c.req.path, new Date().toISOString()),
       c.env.DB.prepare(
         'DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log ORDER BY id DESC LIMIT -1 OFFSET 500)'
       ),
@@ -199,11 +219,12 @@ admin.get('/api/history/:id', async (c) => {
   return c.body(data, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 /**
- * 一键回滚语义：把历史快照作为一次新编辑恢复（先把当前内容存为
- * rollback-backup 历史，保留最近 5 份），随后触发发布；published_revision
+ * 一键回滚语义：校验快照通过后，先把当前内容存为 rollback-backup 历史
+ * （保留最近 5 份），再把快照作为一次新编辑恢复并触发发布；published_revision
  * 不预先改写，只在 Pages 部署成功且产物标记核对通过后由
  * reconcilePublication 推进，与 Pages 实际状态保持一致。发布未配置时
- * 内容已恢复、公开站不变，响应 wired=false 明确告知。
+ * 内容已恢复、公开站不变，响应 wired=false；发布触发失败时内容已恢复，
+ * 响应 publish.ok=false 明确告知。
  */
 admin.post('/api/history/:id/rollback', async (c) => {
   const id = Number(c.req.param('id'));
@@ -211,18 +232,34 @@ admin.post('/api/history/:id/rollback', async (c) => {
   const data = await loadHistorySnapshot(c.env.DB, id);
   let snapshot: Record<string, unknown>;
   try {
-    snapshot = JSON.parse(data) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(data);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      throw new Error('invalid snapshot');
+    snapshot = parsed as Record<string, unknown>;
   } catch {
     throw new ApiError(500, '历史快照数据损坏，无法回滚');
   }
-  await saveHistorySnapshot(c.env.DB, 'rollback-backup');
-  const result = await applySeed(c, snapshot, { reset: true, skipHistory: true });
-  let publish: unknown = null;
+  const result = await applySeed(c, snapshot, {
+    reset: true,
+    historyReason: 'rollback-backup',
+  });
+  let publish: unknown;
   try {
     publish = await rebuildSnapshot(c.env.DB, c.env, { force: true });
   } catch (error) {
-    if (!(error instanceof NotWiredError)) throw error;
-    publish = { ok: false, wired: false };
+    if (error instanceof NotWiredError) {
+      publish = { ok: false, wired: false };
+    } else {
+      console.error('回滚后触发发布失败', {
+        name: error instanceof Error ? error.name : 'unknown',
+        message: error instanceof Error ? error.message : String(error),
+      });
+      publish = {
+        ok: false,
+        wired: true,
+        error: error instanceof ApiError ? error.message : '发布触发失败，请在管理台重试发布',
+      };
+    }
   }
   return c.json({ ok: true, rolledBackTo: id, ...result, publish });
 });

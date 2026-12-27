@@ -28,6 +28,9 @@ function cloudflare() {
     fail(id) {
       deployments.find((d) => d.id === id).latest_stage = { name: 'build', status: 'failure' };
     },
+    rollbackTo(id) {
+      canonical = deployments.find((d) => d.id === id);
+    },
     async fetch(request) {
       const url = new URL(request.url);
       if (url.hostname === 'api.cloudflare.com') {
@@ -265,4 +268,75 @@ test('发布任务超过总时长后失败，覆盖 building 状态', async (t) 
   assert.match(result.data.job.error, /30 分钟/);
   assert.equal((await app.request('POST', '/api/rebuild')).status, 200);
   assert.equal(cf.deployments.length, 2);
+});
+
+async function freezeSnapshot(app, cf, deployment) {
+  const snapshot = await app.request(
+    'GET',
+    '/build/snapshot?url=' + encodeURIComponent(deployment.url),
+    undefined,
+    { authorization: 'Bearer test-build-token' }
+  );
+  assert.equal(snapshot.status, 200, JSON.stringify(snapshot.data));
+  cf.snapshots.set(deployment.id, snapshot.data);
+}
+
+test('Pages 控制台回滚后核对按 canonical 部署修正已发布版本', async (t) => {
+  const cf = cloudflare();
+  const app = await createBackend({ bindings, outboundService: (req) => cf.fetch(req) });
+  t.after(() => app.dispose());
+  await app.request('POST', '/api/pages', { label: '第一版' });
+  await app.request('POST', '/api/rebuild');
+  const first = cf.deployments[0];
+  await freezeSnapshot(app, cf, first);
+  cf.succeed(first.id);
+  let status = await app.request('GET', '/api/publish-status');
+  assert.equal(status.data.publishedRevision, 1);
+  assert.equal(status.data.pending, false);
+
+  await app.request('POST', '/api/pages', { label: '第二版' });
+  await app.request('POST', '/api/rebuild');
+  const second = cf.deployments[1];
+  await freezeSnapshot(app, cf, second);
+  cf.succeed(second.id);
+  status = await app.request('GET', '/api/publish-status');
+  assert.equal(status.data.publishedRevision, 2);
+  assert.equal(status.data.pending, false);
+
+  cf.rollbackTo(first.id);
+  status = await app.request('GET', '/api/publish-status');
+  assert.equal(status.status, 200);
+  assert.equal(status.data.publishedRevision, 1);
+  assert.equal(status.data.revision, 2);
+  assert.equal(status.data.pending, true);
+  assert.equal(status.data.job.status, 'published');
+});
+
+test('强制重建后回滚到同 revision 旧部署仍提示待发布', async (t) => {
+  const cf = cloudflare();
+  const app = await createBackend({ bindings, outboundService: (req) => cf.fetch(req) });
+  t.after(() => app.dispose());
+  await app.request('POST', '/api/pages', { label: '第一版' });
+  await app.request('POST', '/api/rebuild');
+  const first = cf.deployments[0];
+  await freezeSnapshot(app, cf, first);
+  cf.succeed(first.id);
+  let status = await app.request('GET', '/api/publish-status');
+  assert.equal(status.data.publishedRevision, 1);
+  assert.equal(status.data.pending, false);
+
+  const forced = await app.request('POST', '/api/rebuild?force=1');
+  assert.equal(forced.status, 200);
+  assert.equal(forced.data.queued, true);
+  const second = cf.deployments[1];
+  await freezeSnapshot(app, cf, second);
+  cf.succeed(second.id);
+  status = await app.request('GET', '/api/publish-status');
+  assert.equal(status.data.publishedRevision, 1);
+  assert.equal(status.data.pending, false);
+
+  cf.rollbackTo(first.id);
+  status = await app.request('GET', '/api/publish-status');
+  assert.equal(status.data.publishedRevision, 1);
+  assert.equal(status.data.pending, true);
 });

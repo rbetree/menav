@@ -4,6 +4,7 @@ import path from 'node:path';
 import yaml from 'js-yaml';
 
 import { createLogger, isVerbose, startTimer } from '../src/lib/logging/logger.ts';
+import { getPageIdIssue } from '../src/lib/config/page-id.ts';
 import { ensureSupportedNodeVersion } from './lib/node-version.ts';
 
 const log = createLogger('backend:export-yaml');
@@ -18,9 +19,7 @@ const log = createLogger('backend:export-yaml');
 type JsonObject = Record<string, unknown>;
 
 function asObject(value: unknown): JsonObject {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as JsonObject)
-    : {};
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : {};
 }
 
 function siteToYaml(site: JsonObject): JsonObject {
@@ -68,6 +67,15 @@ export function exportSnapshotToYaml(
   const site = settings.site ? asObject(JSON.parse(String(settings.site))) : {};
   const pages = Array.isArray(snapshot.pages) ? snapshot.pages.map((p) => asObject(p)) : [];
   if (pages.length === 0) throw new Error('导出 JSON 中没有页面，无法还原配置');
+  const pageIds = new Set<string>();
+  for (const page of pages) {
+    const id = page.id;
+    const issue = getPageIdIssue(id);
+    if (issue) throw new Error(`导出 JSON 的页面 id 无效：${String(id ?? '')}（${issue}）`);
+    const pageId = String(id);
+    if (pageIds.has(pageId)) throw new Error(`导出 JSON 存在重复页面 id：${pageId}`);
+    pageIds.add(pageId);
+  }
 
   const files: string[] = [];
   const assets: string[] = [];

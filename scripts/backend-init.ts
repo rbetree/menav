@@ -26,13 +26,16 @@ export function parseInitArgs(argv: string[]): {
     if (arg === '--d1-id') {
       const value = argv[index + 1];
       if (value && !value.startsWith('--')) {
-        options.d1Id = value;
+        options.d1Id = value.trim();
         index += 1;
       } else {
         unknown.push(arg);
       }
-    } else if (arg.startsWith('--d1-id=')) options.d1Id = arg.slice('--d1-id='.length);
-    else if (arg === '--with-test') options.withTest = true;
+    } else if (arg.startsWith('--d1-id=')) {
+      const value = arg.slice('--d1-id='.length).trim();
+      if (value) options.d1Id = value;
+      else unknown.push(arg);
+    } else if (arg === '--with-test') options.withTest = true;
     else if (arg === '--with-local') options.withLocal = true;
     else if (arg === '--all') {
       options.withTest = true;
@@ -76,6 +79,13 @@ export function runInit(options: { repoRoot?: string; argv?: string[] }): InitRe
     printUsage();
     return { exitCode: 1, generated, skipped };
   }
+  if (
+    flags.d1Id &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(flags.d1Id)
+  ) {
+    log.error('--d1-id 必须是有效的 D1 database_id（UUID）');
+    return { exitCode: 1, generated, skipped };
+  }
 
   const workersDir = path.join(repoRoot, 'workers');
   const pairs: { source: string; target: string }[] = [
@@ -111,10 +121,15 @@ export function runInit(options: { repoRoot?: string; argv?: string[] }): InitRe
   // 可选:把 wrangler d1 create 返回的 database_id 自动回填进生产配置,
   // 省去手工抄写;只替换占位符,已有真实值不覆盖。不经手任何凭证。
   if (flags.d1Id) {
+    const d1Id = flags.d1Id;
     const target = path.join(workersDir, 'wrangler.jsonc');
     const text = fs.readFileSync(target, 'utf8');
     if (text.includes('REPLACE_WITH_D1_DATABASE_ID')) {
-      fs.writeFileSync(target, text.replace('REPLACE_WITH_D1_DATABASE_ID', flags.d1Id), 'utf8');
+      fs.writeFileSync(
+        target,
+        text.replace('REPLACE_WITH_D1_DATABASE_ID', () => d1Id),
+        'utf8'
+      );
       log.ok('已把 database_id 回填到 workers/wrangler.jsonc');
     } else {
       log.warn('workers/wrangler.jsonc 的 database_id 已填写，未覆盖');
@@ -152,7 +167,8 @@ function printNextSteps(flags: InitOptions, generated: string[], skipped: string
   log.info('下一步：');
   if (targets.includes('wrangler.jsonc')) {
     console.log('  1. 在 workers/ 下运行 npx wrangler d1 create menav-db');
-    console.log('  2. 把 database_id 填入 workers/wrangler.jsonc');
+    if (flags.d1Id) console.log('  2. database_id 已通过 --d1-id 回填到 workers/wrangler.jsonc');
+    else console.log('  2. 把 database_id 填入 workers/wrangler.jsonc');
     console.log('  3. 填写 TEAM_DOMAIN、POLICY_AUD、CF_ACCOUNT_ID、CF_PAGES_PROJECT');
   }
   if (flags.withTest && targets.includes('wrangler.test.jsonc')) {

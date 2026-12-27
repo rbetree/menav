@@ -39,9 +39,32 @@ try {
   assert.equal(seed.status, 200, JSON.stringify(seed.data));
   const page = await browser.newPage();
   const errors = [];
+  const cspErrors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (
+      message.type() === 'error' &&
+      /Content Security Policy|Refused to (?:load|execute|apply)/i.test(message.text())
+    ) {
+      cspErrors.push(message.text());
+    }
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.route('https://example.com/favicon.ico', (route) =>
+    route.fulfill({ status: 404, body: '' })
+  );
   await page.goto(app.url);
   await page.waitForSelector('.page-block');
+  const themeState = await page.evaluate(() => ({
+    light: document.documentElement.classList.contains('light-theme'),
+    inlineScripts: document.querySelectorAll('script:not([src])').length,
+  }));
+  assert.equal(themeState.inlineScripts, 0);
+  assert.equal(themeState.light, true);
+  await page.waitForFunction(
+    () => document.querySelector('.site-row .site-favicon')?.textContent.trim() === 'O'
+  );
+  assert.equal(await page.locator('.site-row .site-favicon img').count(), 0);
   const labels = () => page.locator('.page-label').allTextContents();
   assert.deepEqual(await labels(), ['首页', '其他']);
   await page.locator('[data-type="pages"][data-action="move-down"]').first().click();
@@ -138,6 +161,12 @@ try {
   );
   assert.deepEqual(errors, []);
 
+  await page.locator('[data-action="data-page"]').click();
+  await page.waitForSelector('#history-list [data-action="history-rollback"]');
+  const historyText = await page.locator('#history-list').textContent();
+  assert.match(historyText, /seed-replace/);
+  assert.match(historyText, /回滚到此快照/);
+
   await page.locator('[data-action="open-site-config"]').click();
   await page.waitForFunction(() => !document.querySelector('#site-config-page').hidden);
   await page.waitForSelector('#site-config-form');
@@ -153,7 +182,10 @@ try {
   await page.waitForSelector('#status.is-error');
   assert.match(await page.locator('#status').textContent(), /500/);
   assert.doesNotMatch(await page.locator('#status').textContent(), /需登录/);
-  console.log('管理台浏览器回归通过：排序、清空字段、配置查看、备份恢复、并发冲突和错误提示');
+  assert.deepEqual(cspErrors, []);
+  console.log(
+    '管理台浏览器回归通过：排序、清空字段、配置查看、备份恢复、并发冲突、历史快照和错误提示'
+  );
 } finally {
   await browser.close();
   await app.dispose();

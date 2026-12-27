@@ -98,9 +98,20 @@ export async function reconcilePublication(db: D1Database, env: Env): Promise<vo
       if (!response.ok) return;
       const marker = (await response.json()) as { revision?: unknown };
       if (typeof marker.revision !== 'number' || marker.revision < 0) return;
+      // 产物标记不含构建序号；canonical 不是最近发布任务的部署时无法确认
+      // 代码版本已对齐，清零 published_build_nonce 让后台保留待发布提示。
+      const staleDeployment =
+        typeof job?.deployment_id === 'string' &&
+        typeof canonical.id === 'string' &&
+        job.deployment_id !== canonical.id;
       await db
-        .prepare('UPDATE content_state SET published_revision = ? WHERE id = 1')
-        .bind(marker.revision)
+        .prepare(
+          `UPDATE content_state
+            SET published_revision = ?,
+                published_build_nonce = CASE WHEN ? THEN 0 ELSE published_build_nonce END
+            WHERE id = 1`
+        )
+        .bind(marker.revision, staleDeployment ? 1 : 0)
         .run();
     } catch {
       // Pages API 抖动时保留原状态，下次打开后台再核对。

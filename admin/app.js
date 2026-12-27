@@ -12,7 +12,6 @@ document.addEventListener(
   true
 );
 
-
 /* ============================================================
    menav 动态后台管理前端(形态二)
    纯原生 JS,无任何 UI 框架 / 构建步骤。
@@ -1975,15 +1974,16 @@ async function loadHistory() {
   const box = document.getElementById('history-list');
   if (!box) return;
   const r = await api('GET', '/api/history');
-  if (!Array.isArray(r)) {
+  if (!r.ok) {
     box.textContent = '历史快照暂不可用：' + writeErr(r);
     return;
   }
-  if (!r.length) {
+  const items = Array.isArray(r.data) ? r.data : [];
+  if (!items.length) {
     box.textContent = '暂无历史快照（导入备份或书签替换前会自动保存）。';
     return;
   }
-  box.innerHTML = r
+  box.innerHTML = items
     .map(
       (item) =>
         '<p class="field-hint">#' +
@@ -1991,9 +1991,9 @@ async function loadHistory() {
         ' · 版本 ' +
         item.revision +
         ' · ' +
-        escHtml(item.reason) +
+        esc(item.reason) +
         ' · ' +
-        escHtml(new Date(item.createdAt).toLocaleString()) +
+        esc(new Date(item.createdAt).toLocaleString()) +
         ' <button type="button" class="btn btn-sm" data-action="history-rollback" data-id="' +
         item.id +
         '">回滚到此快照</button></p>'
@@ -2002,17 +2002,19 @@ async function loadHistory() {
 }
 
 async function rollbackHistory(id) {
-  const r = await api('POST', '/api/history/' + id + '/rollback', {});
+  const r = await api('POST', '/api/history/' + encodeURIComponent(id) + '/rollback', {});
   if (!r.ok) {
     toast('回滚失败：' + writeErr(r), 'error');
     return;
   }
-  toast(
-    r.publish && r.publish.wired === false
-      ? '已恢复快照，发布服务未配置，公开站未更新'
-      : '已恢复快照并触发发布，发布状态将自动更新',
-    'success'
-  );
+  const publish = r.publish || {};
+  if (publish.wired === false) {
+    toast('已恢复快照，发布服务未配置，公开站未更新', 'success');
+  } else if (publish.ok === false) {
+    toast('已恢复快照，但发布触发失败：' + (publish.error || '请稍后在后台重试发布'), 'error');
+  } else {
+    toast('已恢复快照并触发发布，发布状态将自动更新', 'success');
+  }
   settingsCache = null;
   settingsEtag = null;
   if (r.etag) stateEtag = r.etag;
@@ -2439,9 +2441,7 @@ function bindEvents() {
         break;
       case 'history-rollback':
         openConfirmDialog(
-          '确定回滚到历史快照 #' +
-            btn.dataset.id +
-            '？当前内容会先自动备份，恢复后将触发发布。',
+          '确定回滚到历史快照 #' + btn.dataset.id + '？当前内容会先自动备份，恢复后将触发发布。',
           () => rollbackHistory(btn.dataset.id),
           '确认回滚'
         );

@@ -29,7 +29,7 @@ test('侧边栏折叠策略：窄屏只改外观，桌面偏好保留并在断�
   assert.match(styles, /\.sidebar\.collapsed\.submenu-panel-visible\s+\.sidebar-submenu-panel/);
 });
 
-test('localStorage 保护：运行时与内联脚本都不直接依赖原生存储', () => {
+test('localStorage 保护：运行时与主题预加载脚本都不直接依赖原生存储', () => {
   for (const relativePath of [
     'src/runtime/app/ui.ts',
     'src/runtime/app/nested.ts',
@@ -55,10 +55,16 @@ test('localStorage 保护：运行时与内联脚本都不直接依赖原生存�
   );
 
   const adminHtml = read('admin/index.html');
+  assert.ok(
+    adminHtml.includes('<script src="./theme-init.js"></script>'),
+    '管理台应通过外链加载主题脚本'
+  );
+  assert.doesNotMatch(adminHtml, /<script(?![^>]*\bsrc=)[^>]*>/, '管理台不应保留内联脚本');
+  const themeInit = read('admin/theme-init.js');
   assert.match(
-    adminHtml,
+    themeInit,
     /try\s*\{[\s\S]*?localStorage\.getItem\('admin-theme'\)[\s\S]*?\}\s*catch/,
-    '管理台内联主题脚本应保护读取'
+    '管理台主题脚本应保护读取'
   );
 
   const adminApp = read('admin/app.js');
