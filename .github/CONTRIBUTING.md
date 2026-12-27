@@ -8,7 +8,7 @@
 - 安装依赖：首次本地开发 `npm install`；CI/部署及已有 lockfile 的干净安装用 `npm ci`（不改 lockfile，避免噪音 diff）
 - 本地开发：`npm run dev`
 - 构建：`npm run build`
-- 检查：`npm run check`（含 lint、构建库、类型检查）
+- 检查：`npm run check`（lint、单元测试、构建、审计、构建库、类型检查）
 - 测试：`npm test`
 - 格式化：`npm run format`
 
