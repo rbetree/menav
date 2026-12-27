@@ -1,4 +1,6 @@
 ---
+import fs from 'node:fs';
+
 import Navigation from '../components/Navigation.astro';
 import PageContent from '../components/PageContent.astro';
 import RuntimeScripts from '../components/RuntimeScripts.astro';
@@ -8,6 +10,7 @@ import ThemePreloadScript from '../components/ThemePreloadScript.astro';
 import type { NavigationItem, ResolvedConfig } from '../types/config';
 import type { PageEntry } from '../types/page';
 import type { RenderContext } from '../types/render';
+import { resolveCanonicalUrl, resolveOgImageMeta } from '../lib/html/og.ts';
 import { getSafeUrl } from '../lib/view-data/view-utils.ts';
 
 interface Props {
@@ -46,9 +49,14 @@ const toSiteAssetHref = (value: unknown): string => {
 };
 const favicon = toSiteAssetHref(site.favicon || 'menav.svg');
 const brandImage = toSiteAssetHref(site.logo || site.favicon || '');
-// OG/分享卡片：旧 user 配置没有 og/url 键时用默认值，不要求迁移配置。
-const ogImage = toSiteAssetHref(site.og?.image || 'assets/preview_dark.png');
-const canonicalUrl = String(site.og?.url || site.url || '').trim();
+// OG/分享卡片：图片必须是完整 http/https 地址；缺少站点地址或本地图片时省略图片标签。
+const canonicalUrl = resolveCanonicalUrl(site.og?.url || site.url);
+const ogImage = resolveOgImageMeta(site, {
+  isSnapshot: Boolean(config.snapshot),
+  snapshotAssets: config.snapshot?.assets,
+  fileExists: (source) => fs.existsSync(source),
+});
+const twitterCard = ogImage ? 'summary_large_image' : 'summary';
 const ogType = String(site.og?.type || 'website').trim() || 'website';
 // Font Awesome 完整自托管：构建时从 @fortawesome/fontawesome-free 复制到
 // public/assets/fontawesome/，用户配置的任意 FA 类名都可用，不依赖第三方 CDN。
@@ -74,12 +82,12 @@ const fontAwesomePreload = `<link rel="preload" href="${fontAwesomeCssUrl}" as="
     <meta property="og:type" content={ogType} />
     <meta property="og:title" content={site.title} />
     <meta property="og:description" content={site.description} />
-    <meta property="og:image" content={ogImage} />
+    {ogImage && <meta property="og:image" content={ogImage} />}
     {canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
-    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:card" content={twitterCard} />
     <meta name="twitter:title" content={site.title} />
     <meta name="twitter:description" content={site.description} />
-    <meta name="twitter:image" content={ogImage} />
+    {ogImage && <meta name="twitter:image" content={ogImage} />}
     <link rel="icon" href={favicon} type="image/x-icon" />
     <link rel="shortcut icon" href={favicon} type="image/x-icon" />
     <Fragment set:html={fontLinks} />

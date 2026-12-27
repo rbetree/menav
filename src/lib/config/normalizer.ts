@@ -43,10 +43,18 @@ export function ensureConfigDefaults(config: MutableRecord | null | undefined): 
 
   result.fonts = isRecord(result.fonts) ? result.fonts : {};
   const fonts = result.fonts as MutableRecord;
-  fonts.source = fonts.source || 'css';
-  fonts.family = fonts.family || 'LXGW WenKai';
+  const fontSource = String(fonts.source || '')
+    .trim()
+    .toLowerCase();
+  fonts.source = fontSource === 'css' || fontSource === 'google' ? fontSource : 'system';
+  if (typeof fonts.family !== 'string' || !fonts.family.trim()) {
+    // google 来源缺少 family 时不能把系统字体栈当作字体名去请求 Google Fonts
+    fonts.family =
+      fonts.source === 'google'
+        ? ''
+        : "system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif";
+  }
   fonts.weight = fonts.weight || 'normal';
-  fonts.cssUrl = fonts.cssUrl || 'https://fontsapi.zeoseven.com/292/main/result.css';
 
   result.profile = isRecord(result.profile) ? result.profile : {};
   result.social = Array.isArray(result.social) ? result.social : [];

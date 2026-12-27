@@ -30,6 +30,10 @@ const { runtimeConfigJson = '{}' } = Astro.props;
           input.dispatchEvent(new Event('input', { bubbles: true }));
         }
       };
+      script.onerror = function () {
+        loaded = false;
+        if (script.parentNode) script.parentNode.removeChild(script);
+      };
       document.head.appendChild(script);
     }
     document.addEventListener(

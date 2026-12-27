@@ -27,7 +27,7 @@ function sameJson(a: unknown, b: unknown): boolean {
 export const settingsRoutes = new Hono<AdminEnv>();
 
 // 这些字段按「深一层的对象合并」处理;其余字段整体替换。
-const NESTED_KEYS = ['theme', 'fonts', 'icons', 'profile', 'security', 'rss', 'github'];
+const NESTED_KEYS = ['theme', 'fonts', 'icons', 'profile', 'security', 'rss', 'github', 'og'];
 
 settingsRoutes.put('/site', async (c) => {
   const patch = object(await c.req.json(), '站点配置');
@@ -94,6 +94,32 @@ settingsRoutes.put('/site', async (c) => {
     if (!isSnapshotAssetPath(value) || !keys.includes(value))
       throw new ApiError(400, `${key} 必须是已存在的图片资源`, `invalid_${key}`);
     (parsed.data as Record<string, unknown>)[key] = value;
+  }
+  const patchOg =
+    patch.og && typeof patch.og === 'object' && !Array.isArray(patch.og)
+      ? (patch.og as Record<string, unknown>)
+      : null;
+  const currentOg =
+    current.og && typeof current.og === 'object' && !Array.isArray(current.og)
+      ? (current.og as Record<string, unknown>)
+      : {};
+  if (patchOg && 'image' in patchOg && patchOg.image !== currentOg.image) {
+    const raw = patchOg.image;
+    const value = String(raw ?? '')
+      .trim()
+      .replace(/^\.?\//, '');
+    if (value && !/^https?:\/\//i.test(value)) {
+      if (!isSnapshotAssetPath(value) || !keys.includes(value))
+        throw new ApiError(
+          400,
+          'og.image 必须是已存在的图片资源或 http/https 地址',
+          'invalid_og_image'
+        );
+      (parsed.data as { og?: Record<string, unknown> }).og = {
+        ...((parsed.data as { og?: Record<string, unknown> }).og || {}),
+        image: value,
+      };
+    }
   }
 
   // 空 patch 与同值保存不产生新版本；If-Match 仍由 editRevision 统一校验。

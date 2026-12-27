@@ -103,15 +103,15 @@ MeNav 配置系统采用"完全替换"策略（不合并），按以下优先级
 1. **基础信息**
    - `title`、`description`、`keywords`、`author`：字符串，用于站点标题、描述、关键词与署名
    - `favicon`、`logo_text`、`logo`、`footer`：字符串（`logo` 也可为 `null`），用于站点图标、Logo 文本和页脚
-   - `url`：可选的站点公开地址（http/https 完整地址）；填写后输出 canonical 与 `og:url`
-   - `og`：可选的分享卡片设置；`og.image` 为分享图（本地路径需位于 `assets/` 下，不填默认 `assets/preview_dark.png`），`og.url` 可覆盖 `url` 作为 canonical，`og.type` 默认 `website`。旧配置没有 `url`/`og` 时自动用默认值，无需迁移
+   - `url`：可选的站点公开地址（http/https 完整地址；子路径部署建议以 `/` 结尾，如 `https://user.github.io/menav/`）；填写后输出 canonical 与 `og:url`，并作为相对 `og.image` 的解析基准
+   - `og`：可选的分享卡片设置；`og.image` 为分享图，可填 http/https 绝对地址（原样输出）或 `assets/` 下的本地路径（不填默认 `assets/preview_dark.png`，构建时复制到产物）；本地图需同时配置有效的 `url`/`og.url` 才输出绝对地址，缺少站点地址或本地图文件不存在时不输出 `og:image`/`twitter:image`，`twitter:card` 降级为 `summary`，避免输出相对或失效地址；`og.url` 可覆盖 `url` 作为 canonical 与相对图片解析基准，`og.type` 默认 `website`。旧配置没有 `url`/`og` 时自动用默认值，无需迁移；形态二种子会把本地分享图收入快照资产，旧快照缺少对应图片资产时同样省略图片标签
    - `admin_url`：可选的 http/https 完整地址；静态形态配置后公开站右下角显示「管理」悬浮按钮，动态形态由构建自动使用 `MENAV_BACKEND_URL`
 
 2. **图标模式（隐私相关）**
    - `icons.mode: favicon | manual`
    - `favicon`：会请求第三方服务（Google）获取站点 favicon，失败自动回退到 Font Awesome 图标
-   - `manual`：完全使用手动 Font Awesome 图标，不发起外部请求（适合内网/离线/隐私敏感场景）
-   - `icons.region: com | cn`（默认 `com`）
+   - `manual`：使用手动 Font Awesome 图标，不请求 favicon 第三方服务；字体等其他外部请求仍取决于 `fonts` 与静态资源托管配置
+   - `icons.region: com | cn`（随包默认配置为 `cn`；配置缺省时程序回退 `com`）
      - `com`：优先使用 `gstatic.com`（国际版），失败后回退到 `gstatic.cn`（中国版）
      - `cn`：优先使用 `gstatic.cn`（中国版），失败后回退到 `gstatic.com`（国际版）
      - 说明：如果你在中国大陆且访问 gstatic.com 较慢，建议设置为 `cn` 以提升图标加载速度
@@ -138,8 +138,8 @@ MeNav 配置系统采用"完全替换"策略（不合并），按以下优先级
 
 4. **字体**
    - `fonts`：对象，用于设置全站基础字体（`body` 等）
-   - `fonts.source: css | google | system`（分别表示第三方 CSS、Google Fonts、系统字体）
-   - `fonts.cssUrl`、`fonts.family`：字符串；`fonts.weight`：字符串或数字
+   - `fonts.source: css | google | system`（分别表示第三方 CSS、Google Fonts、系统字体；未配置或为空时默认 `system`，不发起字体请求）
+   - `fonts.cssUrl`、`fonts.family`：字符串；`fonts.weight`：字符串或数字；`source: css` 需要 `cssUrl`，`source: google` 需要 `family`（缺失时不发起 Google Fonts 请求），`css`/`system` 缺省 `family` 使用系统字体栈
    - 可选 `fonts.preload: true`：用 `preload + onload` 的方式非阻塞加载外链字体 CSS（更利于首屏性能）
    - 首页副标题（渐变发光样式）使用全站基础字体（跟随 `fonts` 配置）
 

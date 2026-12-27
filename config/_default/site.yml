@@ -9,8 +9,10 @@ favicon: menav.svg
 logo_text: MeNav
 
 # 分享卡片（可选）：canonical 与 Open Graph / Twitter Card
-# - url：站点公开地址，填写后输出 canonical 与 og:url；不填则省略这两项
-# - og.image：分享图，本地路径需位于 assets/ 下；不填默认 assets/preview_dark.png
+# - url：站点公开地址（完整 http/https 地址；子路径部署建议以 / 结尾，如 https://user.github.io/menav/）；
+#   填写后输出 canonical 与 og:url，并作为相对 og.image 的解析基准
+# - og.image：分享图，可填 http/https 绝对地址或 assets/ 下的本地路径（不填默认 assets/preview_dark.png）；
+#   本地图需同时配置 url/og.url 才输出绝对地址；缺少站点地址或本地图不存在时省略 og:image/twitter:image
 # url: https://example.com/
 # og:
 #   image: assets/preview_dark.png
@@ -31,7 +33,7 @@ icons:
   # - com：优先使用 gstatic.com（国际版），失败后回退到 gstatic.cn（中国版）
   # - cn：优先使用 gstatic.cn（中国版），失败后回退到 gstatic.com（国际版）
   # 说明：如果你在中国大陆且访问 gstatic.com 较慢，建议设置为 cn 以提升图标加载速度
-  region: cn # 可选: com | cn（默认 cn，优先 gstatic.cn）
+  region: cn # 可选: com | cn（随包默认配置为 cn；配置缺省时程序回退 com，优先 gstatic.cn）
 
 # 安全策略（可选）：链接 URL scheme 白名单
 # - 默认允许：http/https/mailto/tel + 所有相对链接（# / ./ ../ ?）

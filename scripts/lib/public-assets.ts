@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { DEFAULT_OG_IMAGE_PATH } from '../../src/lib/html/og.ts';
 import { collectSitesRecursively } from '../../src/lib/site-data/sites.ts';
 import {
   isSnapshotAssetPath,
@@ -254,11 +255,11 @@ function copySiteImages(config: ConfigLike, log: PublicAssetsLogger): void {
   copySiteImage(site.favicon, 'favicon', log);
   copySiteImage(site.logo, 'logo', log);
   // OG 默认图与 DefaultLayout 的默认值保持一致，旧配置缺 og 键时也要复制；
-  // 默认图不存在时静默跳过（不告警），显式配置的 og.image 缺失才告警。
+  // 默认图不存在时不复制，布局层同样会省略图片标签避免死链。
   if (site.og?.image) {
     copySiteImage(site.og.image, 'og.image', log);
-  } else if (fs.existsSync('assets/preview_dark.png')) {
-    copySiteImage('assets/preview_dark.png', 'og.image', log);
+  } else if (fs.existsSync(DEFAULT_OG_IMAGE_PATH)) {
+    copySiteImage(DEFAULT_OG_IMAGE_PATH, 'og.image', log);
   }
 }
 
