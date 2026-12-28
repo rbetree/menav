@@ -99,7 +99,7 @@ npx wrangler secret put BUILD_TOKEN
 
 发布以管理台操作为主：管理员登录后点击「立即发布」。AI 通过 Access 一次性 PIN（Email OTP）调用 `POST /api/rebuild` 需要浏览器自动化，且 Access 应用需启用 One-time PIN，不是默认路径。定时重建默认关闭，可选开启方式见第八节。没有未发布修改时不会创建构建，也不会为刷新外部数据单独消耗 Pages 构建。发布耗时包含 Pages 排队、RSS 抓取及构建时间，并非固定 SLA。若发布完成后关闭了后台，已发布状态会在下次打开后台核对时更新。
 
-发布创建 API 返回成功只代表受理。Worker 必须确认部署达到 `deploy/success`、成为项目当前生产部署，且产物 `menav-build.json` 的任务 id 和版本匹配，才推进已发布版本。构建失败保留原静态站和待发布内容；修好配置后在后台重试。请求结果不确定时先按任务标识恢复已有部署，避免重复构建。核对时 Pages API 返回明确 4xx（不含 408/429）会标记失败；任务超过 30 分钟未完成会释放发布槽，可按失败状态重试。
+发布创建 API 返回成功只代表受理。Worker 必须确认部署达到 `deploy/success`、成为项目当前生产部署，且产物 `menav-build.json` 的任务 id 和版本匹配，才推进已发布版本。构建失败保留原静态站和待发布内容；修好配置后在后台重试。请求结果不确定时先按当前构建回调的部署 URL 或产物 `menav-build.json` 的 `publicationId` 恢复已有部署，避免重复构建；不依赖 `deployment_trigger.metadata.commit_message`（Git 项目会用仓库提交信息覆盖它）。核对时 Pages API 返回明确 4xx（不含 408/429）会标记失败；任务超过 30 分钟未完成会释放发布槽，可按失败状态重试。
 
 ## 六、部署后检查清单
 

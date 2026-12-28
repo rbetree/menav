@@ -55,17 +55,62 @@ async function attachDeployment(db: D1Database, job: Job, deployment: Deployment
     .run();
 }
 
-/** 网络中断可能发生在 Pages 已受理之后；用持久化任务标识恢复，不盲目重发 POST。 */
-async function recoverDeployment(db: D1Database, env: Env, job: Job): Promise<Deployment | null> {
-  const deployments = await pagesApi<Deployment[]>(env, '/deployments');
-  const deployment = deployments.find(
-    (item) => item.deployment_trigger?.metadata?.commit_message === marker(job.job_id)
-  );
+function normalizeDeploymentUrl(value: string): string {
+  return value.replace(/\/+$/, '');
+}
+
+async function readBuildMarker(
+  deploymentUrl: string
+): Promise<{ publicationId?: string; revision?: number } | null> {
+  try {
+    const response = await fetch(new URL('/menav-build.json', deploymentUrl), {
+      signal: AbortSignal.timeout(10_000),
+      cache: 'no-store',
+    });
+    if (!response.ok) return null;
+    return (await response.json()) as { publicationId?: string; revision?: number };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 网络中断或落库失败可能发生在 Pages 已受理之后。构建回调携带当前部署 URL，
+ * 直接按 URL 关联；其他情况只按产物 publicationId/revision 关联，避免按时间猜。
+ * Git 项目会用仓库提交信息覆盖 commit_message，不能作为恢复依据。
+ */
+async function recoverDeployment(
+  db: D1Database,
+  env: Env,
+  job: Job,
+  buildUrl?: string
+): Promise<Deployment | null> {
+  const deployments = await pagesApi<Deployment[]>(env, '/deployments?env=production&per_page=25');
+  let deployment: Deployment | undefined;
+  if (buildUrl) {
+    const expectedUrl = normalizeDeploymentUrl(buildUrl);
+    deployment = deployments.find(
+      (item) =>
+        item.environment === 'production' &&
+        typeof item.url === 'string' &&
+        normalizeDeploymentUrl(item.url) === expectedUrl
+    );
+  } else {
+    for (const item of deployments) {
+      if (item.environment !== 'production' || typeof item.url !== 'string' || item.is_skipped)
+        continue;
+      const buildMarker = await readBuildMarker(item.url);
+      if (buildMarker?.publicationId === job.job_id && buildMarker.revision === job.revision) {
+        deployment = item;
+        break;
+      }
+    }
+  }
   if (deployment) {
     await attachDeployment(db, job, deployment);
     return deployment;
   }
-  if (Date.now() - Date.parse(job.created_at) > 300_000) {
+  if (!buildUrl && Date.now() - Date.parse(job.created_at) > 300_000) {
     await db
       .prepare(
         "UPDATE publication SET status = 'failed', error = ?, updated_at = ? WHERE id = 1 AND job_id = ? AND status = 'dispatching' AND deployment_id IS NULL"
@@ -312,7 +357,7 @@ export async function buildSnapshot(
   let job = await currentJob(db);
   if (!job || !isActive(job)) throw new ApiError(409, '当前没有待构建的快照');
   if (!job.deployment_id) {
-    await recoverDeployment(db, env, job);
+    await recoverDeployment(db, env, job, deploymentUrl);
     job = (await currentJob(db))!;
   }
   if (job.deployment_url !== deploymentUrl || !isActive(job))
