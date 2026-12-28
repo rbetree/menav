@@ -2,7 +2,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import type { Env } from './types';
 import { loadSnapshot } from './db/site-model';
 import { ApiError } from './errors';
-import { pagesApi, PagesApiError, type Deployment } from './pages-api';
+import { pagesApi, pagesApiWithMeta, PagesApiError, type Deployment } from './pages-api';
 import { getPageIdIssue } from '../../src/lib/config/page-id';
 
 type Job = {
@@ -74,10 +74,41 @@ async function readBuildMarker(
   }
 }
 
+const DEPLOYMENT_PAGE_SIZE = 25;
+// 构建回调只需列表请求；marker 扫描还要逐个读取产物，单次调用必须限制请求总量。
+const MAX_DEPLOYMENT_PAGES = 20;
+const MAX_MARKER_SCAN_PAGES = 4;
+const MAX_MARKER_FETCHES = 30;
+
+function hasNextDeploymentPage(
+  page: number,
+  itemCount: number,
+  info?: {
+    per_page?: number;
+    total_count?: number;
+    total_pages?: number;
+  }
+): boolean {
+  if (info?.total_pages != null) {
+    const totalPages = Number(info.total_pages);
+    if (Number.isFinite(totalPages) && totalPages >= 0) return page < totalPages;
+  }
+  if (info?.total_count != null && info?.per_page != null) {
+    const totalCount = Number(info.total_count);
+    const perPage = Number(info.per_page);
+    if (Number.isFinite(totalCount) && Number.isFinite(perPage) && perPage > 0) {
+      return page < Math.ceil(totalCount / perPage);
+    }
+  }
+  // 元数据缺失时，满页可能仍有后页；短页或空页才视为结束。
+  return itemCount === 0 ? false : itemCount >= DEPLOYMENT_PAGE_SIZE;
+}
+
 /**
  * 网络中断或落库失败可能发生在 Pages 已受理之后。构建回调携带当前部署 URL，
  * 直接按 URL 关联；其他情况只按产物 publicationId/revision 关联，避免按时间猜。
  * Git 项目会用仓库提交信息覆盖 commit_message，不能作为恢复依据。
+ * 分页未查完或分页请求失败时抛可重试错误，不能当作部署不存在。
  */
 async function recoverDeployment(
   db: D1Database,
@@ -85,30 +116,50 @@ async function recoverDeployment(
   job: Job,
   buildUrl?: string
 ): Promise<Deployment | null> {
-  const deployments = await pagesApi<Deployment[]>(env, '/deployments?env=production&per_page=25');
-  let deployment: Deployment | undefined;
-  if (buildUrl) {
-    const expectedUrl = normalizeDeploymentUrl(buildUrl);
-    deployment = deployments.find(
-      (item) =>
-        item.environment === 'production' &&
-        typeof item.url === 'string' &&
-        normalizeDeploymentUrl(item.url) === expectedUrl
+  const expectedUrl = buildUrl ? normalizeDeploymentUrl(buildUrl) : null;
+  const maxPages = buildUrl ? MAX_DEPLOYMENT_PAGES : MAX_MARKER_SCAN_PAGES;
+  let markerFetches = 0;
+  for (let page = 1; page <= maxPages; page += 1) {
+    const { result, resultInfo } = await pagesApiWithMeta<Deployment[]>(
+      env,
+      `/deployments?env=production&page=${page}&per_page=${DEPLOYMENT_PAGE_SIZE}`
     );
-  } else {
-    for (const item of deployments) {
-      if (item.environment !== 'production' || typeof item.url !== 'string' || item.is_skipped)
-        continue;
-      const buildMarker = await readBuildMarker(item.url);
-      if (buildMarker?.publicationId === job.job_id && buildMarker.revision === job.revision) {
-        deployment = item;
-        break;
+    const deployments = Array.isArray(result) ? result : [];
+    let deployment: Deployment | undefined;
+    if (expectedUrl) {
+      deployment = deployments.find(
+        (item) =>
+          item.environment === 'production' &&
+          typeof item.url === 'string' &&
+          normalizeDeploymentUrl(item.url) === expectedUrl
+      );
+    } else {
+      for (const item of deployments) {
+        if (item.environment !== 'production' || typeof item.url !== 'string' || item.is_skipped)
+          continue;
+        if (markerFetches >= MAX_MARKER_FETCHES) {
+          throw new PagesApiError(false, 'Pages 部署列表分页尚未查询完整，稍后继续核对');
+        }
+        markerFetches += 1;
+        const buildMarker = await readBuildMarker(item.url);
+        if (buildMarker?.publicationId === job.job_id && buildMarker.revision === job.revision) {
+          deployment = item;
+          break;
+        }
       }
     }
-  }
-  if (deployment) {
-    await attachDeployment(db, job, deployment);
-    return deployment;
+    if (deployment) {
+      await attachDeployment(db, job, deployment);
+      return deployment;
+    }
+    const more = hasNextDeploymentPage(page, deployments.length, resultInfo);
+    if (!more) break;
+    if (deployments.length === 0) {
+      throw new PagesApiError(false, 'Pages 部署列表分页结果不完整，稍后继续核对');
+    }
+    if (page >= maxPages) {
+      throw new PagesApiError(false, 'Pages 部署列表分页尚未查询完整，稍后继续核对');
+    }
   }
   if (!buildUrl && Date.now() - Date.parse(job.created_at) > 300_000) {
     await db
