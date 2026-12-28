@@ -22,7 +22,7 @@
 
 首次部署需要创建四类资源（D1、Worker、Access、Pages），并配置两个 Worker secret、五个 Pages 环境变量（其中两个 secret）。完整清单见下一节。
 
-安装向导 `npm run backend:setup` 可用 Cloudflare API 创建或复用 D1、Pages 项目、Access 应用及身份/Service Auth 策略，读取 workers.dev 子域并回填 `wrangler.jsonc` 非密配置，再生成 `BUILD_TOKEN` 并双写 Worker secret 与 Pages 环境变量（Service Token 按需轮换）。Worker 尚未部署时向导会先完成资源与配置回填并提示先部署，部署后重新运行即可完成双写。Token 只从环境变量 `CLOUDFLARE_API_TOKEN` 读取或交互隐藏输入，不写入仓库、不打印日志；`--dry-run` 只打印计划。用法：`npm run backend:setup -- --account-id <id> --team-domain <https://team.cloudflareaccess.com> --admin-email <邮箱> [--worker-subdomain <subdomain>] [--github-repo <owner/repo>]`。Pages 接 Git 源码前需先在 Cloudflare Dashboard 授权 GitHub App；Worker 本体仍由 `npm run backend:deploy` 部署。
+安装向导 `npm run backend:setup` 可用 Cloudflare API 创建或复用 D1、Pages 项目、Access 应用及身份/Service Auth 策略，读取 workers.dev 子域并回填 `wrangler.jsonc` 非密配置，再生成 `BUILD_TOKEN` 并双写 Worker secret 与 Pages 环境变量（Service Token 按需轮换）。Worker 尚未部署时向导会先完成资源与配置回填并提示先部署，部署后重新运行即可完成双写。Token 只从环境变量 `CLOUDFLARE_API_TOKEN` 读取或交互隐藏输入，不写入仓库、不打印日志；`--dry-run` 只打印计划。用法：`npm run backend:setup -- --account-id <id> --team-domain <https://team.cloudflareaccess.com> --admin-email <邮箱> [--worker-subdomain <subdomain>] [--github-repo <owner/repo>]`。Pages 接 Git 源码前需先在 Cloudflare Dashboard 授权 GitHub App，向导创建的 Git 项目会关闭 Git 触发的生产与预览自动部署；Worker 本体仍由 `npm run backend:deploy` 部署。
 
 > Worker 默认使用 `workers.dev` 域名。自定义域属于可选的 Cloudflare Dashboard 配置；`wrangler.example.jsonc` 里有注释掉的 `routes` 示例，支持 `custom_domain`、`zone_name` 或 `zone_id`，取消注释并填写后生效，`backend:doctor` 会校验格式。
 

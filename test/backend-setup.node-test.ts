@@ -83,7 +83,7 @@ function mockCloudflare(options = {}) {
     if (method === 'GET' && pathName === '/accounts/acct/workers/subdomain') {
       return result({ subdomain: 'mysub' });
     }
-    if (method === 'PUT' && pathName === '/accounts/acct/workers/scripts/menav-backend/secrets') {
+    if (method === 'PUT' && /^\/accounts\/acct\/workers\/scripts\/[^/]+\/secrets$/.test(pathName)) {
       if (!workerExists) return fail(404, 'script not found');
       state.secrets.push(body);
       return result({ name: body.name });
@@ -169,6 +169,7 @@ const baseOptions = {
   workerName: 'menav-backend',
   dbName: 'menav-db',
   pagesProject: 'menav',
+  githubRepo: 'rbetree/menav',
   dryRun: false,
 };
 
@@ -210,6 +211,18 @@ test('backend:setup 创建资源、回填配置并双写同一 BUILD_TOKEN，重
   assert.equal(code, 0);
   assert.equal(cf.state.d1.length, 1);
   assert.ok(cf.state.pages.has('menav'));
+  assert.deepEqual(cf.state.pages.get('menav').source, {
+    type: 'github',
+    config: {
+      owner: 'rbetree',
+      repo_name: 'menav',
+      production_branch: 'main',
+      deployments_enabled: false,
+      production_deployments_enabled: false,
+      preview_deployment_setting: 'none',
+      pr_comments_enabled: false,
+    },
+  });
   assert.equal(cf.state.apps.length, 1);
   assert.equal(cf.state.apps[0].domain, 'menav-backend.mysub.workers.dev');
   assert.deepEqual(cf.state.policies.map((item) => item.decision).sort(), [
@@ -263,6 +276,27 @@ test('backend:setup 创建资源、回填配置并双写同一 BUILD_TOKEN，重
   assert.equal(latestVars.MENAV_BUILD_TOKEN.value, buildToken2);
   assert.equal(latestVars.CF_ACCESS_CLIENT_ID.value, 'client-2');
   assert.equal(latestVars.CF_ACCESS_CLIENT_SECRET.value, 'secret-2');
+});
+
+test('backend:setup 自定义 Worker/D1 名称会同步写入 wrangler 配置', async () => {
+  const root = wranglerRoot();
+  const cf = mockCloudflare();
+  const code = await runSetup(
+    { ...baseOptions, workerName: 'custom-worker', dbName: 'custom-db' },
+    root,
+    {
+      env: { CLOUDFLARE_API_TOKEN: 'env-secret-token' },
+      fetchImpl: cf.fetchMock,
+      randomBytes: () => Buffer.alloc(32, 0x21),
+      logger: captureLogger().logger,
+    }
+  );
+  assert.equal(code, 0, JSON.stringify(cf.state));
+  assert.equal(cf.state.apps[0].domain, 'custom-worker.mysub.workers.dev');
+  const wrangler = fs.readFileSync(path.join(root, 'workers', 'wrangler.jsonc'), 'utf8');
+  assert.match(wrangler, /"name": "custom-worker"/);
+  assert.match(wrangler, /"database_name": "custom-db"/);
+  assert.match(wrangler, /11111111-1111-1111-1111-111111111111/);
 });
 
 test('backend:setup Worker 尚未部署时先回填配置，不写 Pages 环境变量与 Service Token', async () => {

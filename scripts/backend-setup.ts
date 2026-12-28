@@ -174,6 +174,12 @@ function promptHidden(question: string): Promise<string> {
   });
 }
 
+function replaceStringField(text: string, field: string, value: string): string {
+  const pattern = new RegExp(`("${field}"\\s*:\\s*)"(?:[^"\\\\]|\\\\.)*"`);
+  if (!pattern.test(text)) return text;
+  return text.replace(pattern, (_match, prefix: string) => `${prefix}${JSON.stringify(value)}`);
+}
+
 function fillWrangler(repoRoot: string, values: Record<string, string>, logger: Logger): void {
   const target = path.join(repoRoot, 'workers', 'wrangler.jsonc');
   if (!fs.existsSync(target)) {
@@ -195,11 +201,23 @@ function fillWrangler(repoRoot: string, values: Record<string, string>, logger: 
       changed = true;
     }
   }
+  // 自定义 --worker-name/--db-name 时同步配置目标，避免部署继续指向示例中的默认名称。
+  for (const [key, field] of [
+    ['workerName', 'name'],
+    ['dbName', 'database_name'],
+  ] as const) {
+    if (!values[key]) continue;
+    const next = replaceStringField(text, field, values[key]);
+    if (next !== text) {
+      text = next;
+      changed = true;
+    }
+  }
   if (changed) {
     fs.writeFileSync(target, text, 'utf8');
     logger.ok('已回填 workers/wrangler.jsonc 的非密配置');
   } else {
-    logger.info('workers/wrangler.jsonc 没有待回填的占位符');
+    logger.info('workers/wrangler.jsonc 没有待回填的配置');
   }
 }
 
@@ -314,6 +332,9 @@ export async function runSetup(
                 repo_name: options.githubRepo.split('/')[1],
                 production_branch: 'main',
                 deployments_enabled: false,
+                production_deployments_enabled: false,
+                preview_deployment_setting: 'none',
+                pr_comments_enabled: false,
               },
             },
           }
@@ -425,6 +446,8 @@ export async function runSetup(
       policyAud: app.aud,
       accountId: account,
       pagesProject: options.pagesProject,
+      workerName: options.workerName,
+      dbName: options.dbName,
     },
     logger
   );
