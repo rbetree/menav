@@ -6,7 +6,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-08-01",
   "assets": { "directory": "../admin", "binding": "ASSETS", "run_worker_first": true },
-  // 发布由管理员手动触发；显式空数组用于清除历史定时触发器。
+  // 发布默认由管理员手动触发；显式空数组用于清除历史定时触发器。
+  // 可选定时重建：把 crons 改为如 ["0 3 * * *"] 并在 vars 设 SCHEDULED_REBUILD=1。
   "triggers": { "crons": [] },
   // 自定义域（可选）。默认留空，Worker 使用 https://<name>.<subdomain>.workers.dev。
   // 绑定到自己的域名时取消注释；custom_domain 由 Cloudflare 自动创建 DNS 与证书。
@@ -28,6 +29,10 @@
     "POLICY_AUD": "REPLACE_WITH_ACCESS_AUD",
     "CF_ACCOUNT_ID": "REPLACE_WITH_ACCOUNT_ID",
     "CF_PAGES_PROJECT": "REPLACE_WITH_PAGES_PROJECT",
+    // 可选：管理员邮箱白名单（逗号分隔），未设置不启用二次校验。
+    // "ADMIN_EMAILS": "you@example.com",
+    // 可选：定时重建开关，与 triggers.crons 同时配置才生效。
+    // "SCHEDULED_REBUILD": "1",
     // CF_API_TOKEN(Pages 发布) 与 BUILD_TOKEN 用 wrangler secret 设置,不写在此处。
   },
   "observability": {
