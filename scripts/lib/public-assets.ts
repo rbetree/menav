@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { DEFAULT_OG_IMAGE_PATH } from '../../src/lib/html/og.ts';
 import { collectSitesRecursively } from '../../src/lib/site-data/sites.ts';
 import {
   isSnapshotAssetPath,
@@ -15,6 +16,7 @@ type PublicAssetsLogger = {
 type SiteLike = {
   favicon?: string;
   logo?: string;
+  og?: { image?: string };
 };
 
 type SiteItemLike = {
@@ -160,6 +162,21 @@ function writeMinifiedStaticScript(
   }
 }
 
+function prepareFontAwesomeAssets(log: PublicAssetsLogger): void {
+  const packageRoot = path.join('node_modules', '@fortawesome', 'fontawesome-free');
+  const cssSource = path.join(packageRoot, 'css', 'all.min.css');
+  const webfontsSource = path.join(packageRoot, 'webfonts');
+  if (!fs.existsSync(cssSource) || !fs.existsSync(webfontsSource)) {
+    throw new Error(
+      '未找到 @fortawesome/fontawesome-free，请先运行 npm ci 安装依赖（Font Awesome 自托管资源缺失）'
+    );
+  }
+  // all.min.css 以 ../webfonts/ 引用字体，保持 css/ 与 webfonts/ 的相对结构。
+  copyFile(cssSource, 'public/assets/fontawesome/css/all.min.css');
+  copyDirRecursive(webfontsSource, 'public/assets/fontawesome/webfonts');
+  void log;
+}
+
 function preparePinyinMatchScript(log: PublicAssetsLogger, verbose = false): void {
   const { pinyinMatchScript } = require('../../assets/pinyin-match.ts') as {
     pinyinMatchScript: string;
@@ -237,6 +254,13 @@ function copySiteImages(config: ConfigLike, log: PublicAssetsLogger): void {
   const site = config && config.site ? config.site : {};
   copySiteImage(site.favicon, 'favicon', log);
   copySiteImage(site.logo, 'logo', log);
+  // OG 默认图与 DefaultLayout 的默认值保持一致，旧配置缺 og 键时也要复制；
+  // 默认图不存在时不复制，布局层同样会省略图片标签避免死链。
+  if (site.og?.image) {
+    copySiteImage(site.og.image, 'og.image', log);
+  } else if (fs.existsSync(DEFAULT_OG_IMAGE_PATH)) {
+    copySiteImage(DEFAULT_OG_IMAGE_PATH, 'og.image', log);
+  }
 }
 
 function prepareIconAssets(config: ConfigLike, log: PublicAssetsLogger): void {
@@ -268,6 +292,7 @@ export {
   getErrorMessage,
   getErrorStack,
   prepareCssAssets,
+  prepareFontAwesomeAssets,
   prepareIconAssets,
   preparePinyinMatchScript,
 };

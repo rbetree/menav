@@ -58,7 +58,7 @@ Astro 组件修改时必须保持以下契约稳定：
 - 运行时导航仍使用 `/?page=<id>` 和 `/?page=<id>#<categorySlug>`；未知路径不做旧式自动回跳。
 - 页面中保留 `#menav-runtime-config` 运行时配置注入，数据来自 `SiteModel.runtimeConfigJson`。
 - 导航、分类、站点、社交链接保留关键 `data-*`：`data-type`、`data-id`、`data-name`、`data-url`、`data-icon`、`data-container` 等。
-- `pinyin-match.js` 继续作为全局脚本加载，搜索逻辑优先读取 `search-index.json`，并继续使用全局 `PinyinMatch`。搜索索引由 `buildSearchIndex(siteModel)` 从 `siteModel.searchSources` 生成。
+- `pinyin-match.js` 在首次聚焦或点击搜索框时懒加载，失败后下次聚焦重试；加载完成后若已有输入会自动重跑当前搜索。搜索逻辑优先读取 `search-index.json`，并使用全局 `PinyinMatch`。搜索索引由 `buildSearchIndex(siteModel)` 从 `siteModel.searchSources` 生成。
 
 ## 资源目录
 
