@@ -121,3 +121,65 @@ test('Access 校验签名、受众与过期时间；构建 Token 不能写管理
   );
   assert.equal(certificates, 1);
 });
+
+test('ADMIN_EMAILS 白名单二次校验并记录审计操作者', async (t) => {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const jwk = await exportJWK(publicKey);
+  jwk.kid = 'allowlist-key';
+  const teamDomain = 'https://allowlist-test.cloudflareaccess.com';
+  const app = await createBackend({
+    bindings: {
+      TEAM_DOMAIN: teamDomain,
+      POLICY_AUD: 'menav-admin',
+      ALLOW_INSECURE_DEV: '',
+      ADMIN_EMAILS: ' Admin@Example.com , second@example.com ',
+    },
+    outboundService: (request) => {
+      assert.equal(new URL(request.url).pathname, '/cdn-cgi/access/certs');
+      return Response.json({ keys: [jwk] });
+    },
+  });
+  t.after(() => app.dispose());
+  const token = (email) =>
+    new SignJWT({ sub: 'admin-user', ...(email ? { email } : {}) })
+      .setProtectedHeader({ alg: 'RS256', kid: 'allowlist-key' })
+      .setIssuer(teamDomain)
+      .setAudience('menav-admin')
+      .setExpirationTime('1h')
+      .sign(privateKey);
+
+  const allowed = await token('ADMIN@example.com');
+  const second = await token('second@example.com');
+  const blocked = await token('other@example.com');
+  const missingEmail = await token(undefined);
+  for (const [value, expected] of [
+    [allowed, 200],
+    [second, 200],
+    [blocked, 403],
+    [missingEmail, 403],
+  ]) {
+    const response = await app.request('GET', '/api/state', undefined, {
+      'cf-access-jwt-assertion': value,
+    });
+    assert.equal(response.status, expected);
+  }
+  const created = await app.request(
+    'POST',
+    '/api/pages',
+    { label: '审计页面' },
+    { 'cf-access-jwt-assertion': allowed }
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const blockedWrite = await app.request(
+    'POST',
+    '/api/pages',
+    { label: '越权页面' },
+    { 'cf-access-jwt-assertion': blocked }
+  );
+  assert.equal(blockedWrite.status, 403);
+  const db = await app.db();
+  const rows = await db.prepare('SELECT actor, method, path FROM audit_log ORDER BY id').all();
+  assert.deepEqual(rows.results, [
+    { actor: 'admin@example.com', method: 'POST', path: '/api/pages' },
+  ]);
+});

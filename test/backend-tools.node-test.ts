@@ -177,3 +177,33 @@ test('check-config 在 local 配置下接受空 Access 变量，在占位符配�
   });
   assert.equal(testRun.status, 0, testRun.stderr || testRun.stdout);
 });
+
+test('backend:init --d1-id 校验 UUID 并只回填占位符', () => {
+  const root = tempRepo();
+  const template = '{\n  "database_id": "REPLACE_WITH_D1_DATABASE_ID"\n}\n';
+  fs.writeFileSync(path.join(root, 'workers', 'wrangler.example.jsonc'), template, 'utf8');
+  const id = '11111111-2222-3333-4444-555555555555';
+
+  assert.equal(parseInitArgs(['--d1-id', id]).options.d1Id, id);
+  assert.equal(parseInitArgs([`--d1-id=${id}`]).options.d1Id, id);
+  assert.deepEqual(parseInitArgs(['--d1-id=']).unknown, ['--d1-id=']);
+  assert.deepEqual(parseInitArgs(['--d1-id', '--with-test']).unknown, ['--d1-id']);
+
+  const invalid = runInit({ repoRoot: root, argv: ['--d1-id', 'not-a-uuid'] });
+  assert.equal(invalid.exitCode, 1);
+  assert.equal(fs.existsSync(path.join(root, 'workers', 'wrangler.jsonc')), false);
+
+  const first = runInit({ repoRoot: root, argv: ['--d1-id', id] });
+  assert.equal(first.exitCode, 0);
+  assert.match(
+    fs.readFileSync(path.join(root, 'workers', 'wrangler.jsonc'), 'utf8'),
+    new RegExp(id)
+  );
+
+  const other = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const second = runInit({ repoRoot: root, argv: [`--d1-id=${other}`] });
+  assert.equal(second.exitCode, 0);
+  const content = fs.readFileSync(path.join(root, 'workers', 'wrangler.jsonc'), 'utf8');
+  assert.match(content, new RegExp(id));
+  assert.doesNotMatch(content, new RegExp(other));
+});

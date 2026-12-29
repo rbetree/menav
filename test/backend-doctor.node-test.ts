@@ -431,3 +431,76 @@ test('backend:doctor 有凭据时检查资源，缺权限时标注未检查', as
   assert.equal(failed.exitCode, 1);
   assert.match(messages(failed), /D1 数据库不存在/);
 });
+
+test('backend:doctor 检查 Pages 环境变量名与 Access 策略', async () => {
+  const root = tempRepo();
+  const workers = path.join(root, 'workers');
+  writeJson(path.join(workers, 'wrangler.jsonc'), validConfig());
+  let envVars = {
+    MENAV_BACKEND_URL: { type: 'plain_text', value: 'https://menav-backend.example.workers.dev' },
+    MENAV_BUILD_TOKEN: { type: 'secret_text', value: '' },
+    CF_ACCESS_CLIENT_ID: { type: 'plain_text', value: 'client-id' },
+    CF_ACCESS_CLIENT_SECRET: { type: 'secret_text', value: '' },
+  };
+  let policiesStatus = 200;
+  let policies = [{ decision: 'allow' }];
+  const fetchImpl = async (url) => {
+    const text = String(url);
+    if (text.includes('/d1/database/')) {
+      return Response.json({ success: true, result: { uuid: 'db' } });
+    }
+    if (text.includes('/pages/projects/')) {
+      return Response.json({
+        success: true,
+        result: {
+          deployment_configs: { production: { env_vars: envVars } },
+        },
+      });
+    }
+    if (text.includes('/access/apps/app-1/policies')) {
+      if (policiesStatus !== 200) {
+        return Response.json({ success: false }, { status: policiesStatus });
+      }
+      return Response.json({ success: true, result: policies });
+    }
+    if (text.endsWith('/access/apps')) {
+      return Response.json({ success: true, result: [{ id: 'app-1', aud: 'aud-production' }] });
+    }
+    if (text.endsWith('/access/service_tokens')) {
+      return Response.json({
+        success: true,
+        result: [{ id: 'token-1', name: 'menav-pages-build' }],
+      });
+    }
+    return Response.json({ success: false }, { status: 403 });
+  };
+  const options = {
+    repoRoot: root,
+    configName: 'wrangler.jsonc',
+    env: { CLOUDFLARE_API_TOKEN: 'test-token', CLOUDFLARE_ACCOUNT_ID: 'account-id' },
+    fetchImpl,
+    logger: silentLogger,
+  };
+  const missing = await runDoctor(options);
+  assert.equal(missing.exitCode, 0, messages(missing));
+  assert.match(messages(missing), /Pages 生产环境变量缺失：NODE_VERSION/);
+  assert.match(messages(missing), /Access 应用含身份 allow 策略/);
+  assert.match(messages(missing), /缺少 Service Auth（non_identity）策略/);
+  assert.match(messages(missing), /发现 1 个 Access Service Token/);
+  assert.doesNotMatch(messages(missing), /test-token|\{\}/);
+
+  envVars = {
+    ...envVars,
+    NODE_VERSION: { type: 'plain_text', value: '24' },
+  };
+  policies = [{ decision: 'allow' }, { decision: 'non_identity' }];
+  const complete = await runDoctor(options);
+  assert.equal(complete.exitCode, 0, messages(complete));
+  assert.match(messages(complete), /Pages 生产环境变量齐全（5 项，含 MENAV_BUILD_TOKEN）/);
+  assert.match(messages(complete), /Access 应用含 Service Auth 策略/);
+
+  policiesStatus = 403;
+  const noPermission = await runDoctor(options);
+  assert.equal(noPermission.exitCode, 0, messages(noPermission));
+  assert.match(messages(noPermission), /无 Access 策略读取权限，策略未检查/);
+});

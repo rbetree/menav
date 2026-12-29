@@ -91,6 +91,10 @@ export async function createBackend(options = {}) {
       return readResponse(response);
     },
     db: () => worker.getD1Database('DB'),
+    async scheduled() {
+      const fetcher = await worker.getWorker();
+      await fetcher.scheduled({ cron: '0 3 * * *' });
+    },
     dispose: () => worker.dispose(),
   };
 }

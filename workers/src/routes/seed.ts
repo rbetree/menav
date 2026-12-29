@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
-import { commitEdit, type AdminEnv } from '../db/revision';
+import { commitEdit, type AdminContext, type AdminEnv } from '../db/revision';
+import { saveHistorySnapshot } from '../db/history';
 import { insertRows } from '../db/bulk';
 import { sanitizeSiteUrl, sanitizeIconUrl } from '../safe-url';
 import {
@@ -25,10 +26,23 @@ export const seedRoutes = new Hono<AdminEnv>();
 
 seedRoutes.post('/', async (c) => {
   const body = object(await c.req.json());
+  const result = await applySeed(c, body, { reset: c.req.query('reset') === '1' });
+  return c.json({ ok: true, reset: true, ...result });
+});
+
+/**
+ * 整体替换的共享实现：seed 导入与历史回滚共用同一条校验与写入路径。
+ * 历史快照在校验全部通过后、覆盖前保存；回滚通过 historyReason 记为 rollback-backup。
+ */
+export async function applySeed(
+  c: AdminContext,
+  body: Record<string, unknown>,
+  opts: { reset: boolean; historyReason?: string }
+): Promise<{ pages: number; categories: number; sites: number }> {
   if (!Array.isArray(body.pages) || body.pages.length === 0)
     throw new ApiError(400, 'pages 必须是非空数组');
   const existing = await c.env.DB.prepare('SELECT id FROM pages LIMIT 1').first();
-  if (existing && c.req.query('reset') !== '1') {
+  if (existing && !opts.reset) {
     throw new ApiError(409, '数据库已包含数据；清空重建需显式使用 ?reset=1', 'reset_required');
   }
 
@@ -195,12 +209,8 @@ seedRoutes.post('/', async (c) => {
   ];
   // 留出版本检查等查询余量，避免突破 D1 Free 单请求查询配额。
   if (statements.length > 24) throw new ApiError(413, '种子过大，无法在一个事务内导入');
+  // 校验全部通过后、覆盖前先存一份历史快照(保留最近 5 份),存失败则不替换。
+  if (existing) await saveHistorySnapshot(db, opts.historyReason ?? 'seed-replace');
   await commitEdit(c, statements);
-  return c.json({
-    ok: true,
-    reset: true,
-    pages: pages.length,
-    categories: categories.length,
-    sites: sites.length,
-  });
-});
+  return { pages: pages.length, categories: categories.length, sites: sites.length };
+}
