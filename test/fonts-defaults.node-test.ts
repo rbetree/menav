@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const { ensureConfigDefaults } = require('../src/lib/config/normalizer.ts');
 const { generateFontCss, generateFontLinks } = require('../src/lib/html/fonts.ts');
@@ -67,8 +70,33 @@ test('字体配置：明确选择 css/google 时保留来源与自定义字段',
 });
 
 test('字体配置：随仓库默认配置不产生第三方字体链接', () => {
-  const config = loadConfig();
-  assert.equal(config.fonts.source, 'system');
-  assert.equal(generateFontLinks(config), '');
-  assert.doesNotMatch(JSON.stringify(config.fonts), /zeoseven/);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'menav-fonts-default-'));
+  const previousConfigDir = process.env.MENAV_CONFIG_DIR;
+
+  try {
+    process.env.MENAV_CONFIG_DIR = path.join(tmpDir, 'config');
+    fs.mkdirSync(path.join(tmpDir, 'config', 'pages'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, 'config', 'site.yml'),
+      ['title: Default', 'navigation:', '  - name: 默认页', '    id: default-only', ''].join('\n'),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'config', 'pages', 'default-only.yml'),
+      ['title: 默认页', 'template: page', 'categories: []', ''].join('\n'),
+      'utf8'
+    );
+
+    const config = loadConfig();
+    assert.equal(config.fonts.source, 'system');
+    assert.equal(generateFontLinks(config), '');
+    assert.doesNotMatch(JSON.stringify(config.fonts), /zeoseven/);
+  } finally {
+    if (previousConfigDir === undefined) {
+      delete process.env.MENAV_CONFIG_DIR;
+    } else {
+      process.env.MENAV_CONFIG_DIR = previousConfigDir;
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
