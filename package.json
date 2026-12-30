@@ -22,6 +22,7 @@
     "dev": "node -r ./scripts/register-ts.cjs ./scripts/dev.ts",
     "dev:offline": "node -r ./scripts/register-ts.cjs ./scripts/dev-offline.ts",
     "init-config": "node -r ./scripts/register-ts.cjs ./scripts/init-config.ts",
+    "config:doctor": "node -r ./scripts/register-ts.cjs ./scripts/config-doctor.ts",
     "clean": "node -r ./scripts/register-ts.cjs ./scripts/clean.ts",
     "build:lib": "node -r ./scripts/register-ts.cjs ./scripts/build-lib.ts",
     "build": "node -r ./scripts/register-ts.cjs ./scripts/build.ts",

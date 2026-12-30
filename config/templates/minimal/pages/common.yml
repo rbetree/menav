@@ -1,0 +1,22 @@
+# 最小个人模板页面：按需替换为你的常用网站。
+# 图标使用随站点自带的 Font Awesome 类名，不发起外部图标请求。
+title: 常用
+subtitle: 常用网站
+template: page
+
+categories:
+  - name: 常用网站
+    icon: fas fa-star
+    sites:
+      - name: GitHub
+        url: https://github.com
+        icon: fab fa-github
+        description: 代码托管平台
+      - name: MDN Web Docs
+        url: https://developer.mozilla.org
+        icon: fas fa-book
+        description: Web 开发文档
+      - name: 知乎
+        url: https://www.zhihu.com
+        icon: fas fa-question-circle
+        description: 中文问答社区

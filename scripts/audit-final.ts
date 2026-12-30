@@ -397,6 +397,7 @@ function auditDocs() {
     'check',
     'check:browser',
     'check:fast',
+    'config:doctor',
     'dev',
     'dev:offline',
     'dev:astro',

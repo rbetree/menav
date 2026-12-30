@@ -251,7 +251,11 @@ test('ensureUserConfigInitialized/ensureUserSiteYmlExists：可在空目录初�
 
   try {
     fs.mkdirSync('config/_default/pages', { recursive: true });
-    fs.writeFileSync('config/_default/site.yml', 'title: Default\n', 'utf8');
+    fs.writeFileSync(
+      'config/_default/site.yml',
+      ['title: Default', 'navigation:', '  - name: 常用', '    id: common', ''].join('\n'),
+      'utf8'
+    );
     fs.writeFileSync('config/_default/pages/common.yml', 'categories: []\n', 'utf8');
 
     const init = ensureUserConfigInitialized();

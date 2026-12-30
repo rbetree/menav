@@ -24,7 +24,11 @@ test('init-config：应提供不会覆盖现有用户配置的初始化入口', 
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'menav-init-config-'));
   fs.mkdirSync(path.join(tmp, 'config/_default/pages'), { recursive: true });
-  fs.writeFileSync(path.join(tmp, 'config/_default/site.yml'), 'title: Default\n', 'utf8');
+  fs.writeFileSync(
+    path.join(tmp, 'config/_default/site.yml'),
+    ['title: Default', 'navigation:', '  - name: 常用', '    id: common', ''].join('\n'),
+    'utf8'
+  );
   fs.writeFileSync(path.join(tmp, 'config/_default/pages/common.yml'), 'categories: []\n', 'utf8');
 
   const registerScript = path.join(repoRoot, 'scripts/register-ts.cjs');
@@ -35,7 +39,10 @@ test('init-config：应提供不会覆盖现有用户配置的初始化入口', 
     encoding: 'utf8',
   });
   assert.equal(firstRun.status, 0, firstRun.stderr || firstRun.stdout);
-  assert.equal(fs.readFileSync(path.join(tmp, 'config/user/site.yml'), 'utf8'), 'title: Default\n');
+  assert.equal(
+    fs.readFileSync(path.join(tmp, 'config/user/site.yml'), 'utf8'),
+    ['title: Default', 'navigation:', '  - name: 常用', '    id: common', ''].join('\n')
+  );
   assert.equal(
     fs.readFileSync(path.join(tmp, 'config/user/pages/common.yml'), 'utf8'),
     'categories: []\n'

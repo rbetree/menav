@@ -66,7 +66,7 @@ GitHub 操作用 `gh` CLI 和 `git`，不要只依赖 `git`：`git` 只能推送
 
 ## 六、形态一：AI 执行协议
 
-1. 按 [install.md](install.md) 的 1.1–1.5 执行；先 `npm install` 再 `npm run init-config`，不要跳过依赖安装。
+1. 按 [install.md](install.md) 的 1.1–1.5 执行；先 `npm install` 再 `npm run init-config -- --template minimal`（新站推荐；需要完整示例时用 `npm run init-config`），不要跳过依赖安装；配置报错先运行 `npm run config:doctor` 查看只读诊断与修复片段。
 2. 修改 `config/user/`，不要修改 `config/_default/`。
 3. GitHub Pages：先启用 `Build and Deploy Site` 工作流并用 `gh api` 设置 Pages 来源，再 push；fork 默认不运行 Actions。push 后未触发时执行 `gh workflow run "Build and Deploy Site"`。
 4. 私有仓库跳过 GitHub Pages，按 install.md 1.2 连接 Cloudflare Pages 或 Vercel，并设置 `ENABLE_GITHUB_PAGES=false`；变量只对后续 workflow run 生效。

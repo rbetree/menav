@@ -25,6 +25,8 @@ npm run dev
 npm run dev:offline
 npm run dev:astro
 npm run init-config
+npm run init-config -- --template minimal
+npm run config:doctor
 npm run build
 npm run check
 npm run check:fast
