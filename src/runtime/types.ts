@@ -10,7 +10,7 @@ export type RuntimeElementList<T extends Element = HTMLElement> = T[];
 
 export type RuntimeSearchIndexItem = SearchIndexItem;
 
-export type RuntimeSearchIndexStatus = 'idle' | 'loading' | 'ready' | 'failed';
+export type RuntimeSearchIndexStatus = 'idle' | 'loading' | 'ready' | 'failed' | 'cached';
 
 export type RuntimeState = {
   homePageId: string;
@@ -24,7 +24,7 @@ export type RuntimeState = {
   isSearchActive: boolean;
   searchIndex: {
     status: RuntimeSearchIndexStatus;
-    source?: 'build';
+    source?: 'build' | 'cache';
     error?: string;
     items: RuntimeSearchIndexItem[];
   };

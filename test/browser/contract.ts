@@ -1590,6 +1590,752 @@ async function runSearchKeyboardContract(browser, baseUrl) {
   }
 }
 
+function parseCssColor(input) {
+  const rgba = parseRgba(input);
+  if (rgba) return rgba;
+  const hex = String(input || '')
+    .trim()
+    .match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!hex) return null;
+  const value = hex[1].length === 3 ? hex[1].replace(/(.)/g, '$1$1') : hex[1];
+  return {
+    r: parseInt(value.slice(0, 2), 16),
+    g: parseInt(value.slice(2, 4), 16),
+    b: parseInt(value.slice(4, 6), 16),
+    a: 1,
+  };
+}
+
+function relativeLuminance(color) {
+  const channels = [color.r, color.g, color.b].map((value) => {
+    const normalized = value / 255;
+    return normalized <= 0.03928 ? normalized / 12.92 : Math.pow((normalized + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(foreground, background) {
+  const first = relativeLuminance(foreground);
+  const second = relativeLuminance(background);
+  const lighter = Math.max(first, second);
+  const darker = Math.min(first, second);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+async function assertNoHorizontalOverflow(page, label) {
+  const state = await page.evaluate(() => ({
+    innerWidth: window.innerWidth,
+    docScrollWidth: document.documentElement.scrollWidth,
+    bodyScrollWidth: document.body.scrollWidth,
+  }));
+  assert.ok(
+    state.docScrollWidth <= state.innerWidth + 1 && state.bodyScrollWidth <= state.innerWidth + 1,
+    `${label} 不应横向溢出：${JSON.stringify(state)}`
+  );
+}
+
+async function runMobileHomeContract(browser, baseUrl) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await context.newPage();
+
+  try {
+    await openPage(page, baseUrl, '/');
+    await waitForBodyLoaded(page);
+
+    const firstScreen = await page.evaluate(() => {
+      const rect = (selector) => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const box = element.getBoundingClientRect();
+        return {
+          top: box.top,
+          bottom: box.bottom,
+          left: box.left,
+          right: box.right,
+          width: box.width,
+          height: box.height,
+        };
+      };
+      const style = (selector) => {
+        const element = document.querySelector(selector);
+        return element ? getComputedStyle(element) : null;
+      };
+      const order = [
+        '.dashboard-welcome',
+        '.dashboard-clock-card',
+        '#todo-summary-toggle',
+        '.page.active .category',
+      ];
+      const allNodes = Array.from(document.querySelectorAll('*'));
+      const cards = Array.from(document.querySelectorAll('.page.active .category .site-card'))
+        .slice(0, 2)
+        .map((element) => {
+          const box = element.getBoundingClientRect();
+          return {
+            name: element.getAttribute('data-name') || '',
+            href: element.getAttribute('href') || '',
+            top: box.top,
+            bottom: box.bottom,
+          };
+        });
+
+      return {
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        search: rect('.search-container'),
+        searchInput: rect('#search'),
+        hintDisplay: style('.search-shortcut-hint')?.display || '',
+        welcome: rect('.dashboard-welcome'),
+        welcomeTitleFontSize: parseFloat(style('.welcome-title')?.fontSize || '0'),
+        clock: rect('.dashboard-clock-card'),
+        clockDisplay: style('.dashboard-clock-card')?.display || '',
+        todoStatsCollapsed:
+          document.querySelector('.dashboard-stats')?.classList.contains('todo-collapsed') || false,
+        todoPanelDisplay: style('#todo-panel')?.display || '',
+        todoToggleDisplay: style('#todo-summary-toggle')?.display || '',
+        todoExpanded:
+          document.querySelector('#todo-summary-toggle')?.getAttribute('aria-expanded') || '',
+        todoControls:
+          document.querySelector('#todo-summary-toggle')?.getAttribute('aria-controls') || '',
+        todoSummary: document.querySelector('#todo-summary-text')?.textContent || '',
+        firstCategoryName:
+          document.querySelector('.page.active .category')?.getAttribute('data-name') || '',
+        firstCategory: rect('.page.active .category'),
+        cards,
+        domOrder: order.map((selector) => {
+          const element = document.querySelector(selector);
+          return element ? allNodes.indexOf(element) : -1;
+        }),
+        orderTops: order.map((selector) => rect(selector)?.top ?? -1),
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      };
+    });
+
+    assert.ok(
+      firstScreen.search &&
+        firstScreen.search.top >= 0 &&
+        firstScreen.search.bottom <= firstScreen.viewport.height &&
+        firstScreen.search.width > 0,
+      '390×844 首屏应可见搜索框'
+    );
+    assert.ok(firstScreen.searchInput && firstScreen.searchInput.width > 0);
+    assert.equal(firstScreen.hintDisplay, 'none', '触屏应隐藏 Ctrl+K 视觉提示');
+    assert.equal(firstScreen.clockDisplay, 'flex', '移动端应显示压缩时钟');
+    assert.ok(firstScreen.clock && firstScreen.clock.height <= 64, '移动端时钟应压缩');
+    assert.ok(firstScreen.welcomeTitleFontSize <= 28, '移动端问候标题应缩小');
+    assert.equal(firstScreen.todoStatsCollapsed, true, '移动端待办默认折叠为摘要');
+    assert.equal(firstScreen.todoPanelDisplay, 'none', '折叠时待办面板应隐藏');
+    assert.notEqual(firstScreen.todoToggleDisplay, 'none', '移动端应显示待办摘要按钮');
+    assert.equal(firstScreen.todoExpanded, 'false');
+    assert.equal(firstScreen.todoControls, 'todo-panel');
+    assert.match(firstScreen.todoSummary, /^待办 2 项 · 1 项已完成$/);
+    assert.equal(firstScreen.firstCategoryName, '置顶', '首页首个分类应为置顶');
+    assert.ok(firstScreen.cards.length >= 2, '置顶分类应至少有一行卡片');
+    assert.ok(
+      firstScreen.cards.every(
+        (card) =>
+          card.bottom <= firstScreen.viewport.height && card.top >= firstScreen.search.bottom
+      ),
+      '置顶首行应完整出现在首屏：' + JSON.stringify(firstScreen.cards)
+    );
+    assert.ok(
+      firstScreen.cards[0].top < 420,
+      '置顶首项应位于首屏靠上位置：' + firstScreen.cards[0].top
+    );
+    assert.match(firstScreen.cards[0].href, /^https?:\/\//, '直达链接应有有效地址');
+    assert.ok(
+      firstScreen.domOrder.every(
+        (value, index) => index === 0 || value > firstScreen.domOrder[index - 1]
+      ),
+      'DOM 顺序应递增：' + JSON.stringify(firstScreen.domOrder)
+    );
+    assert.ok(
+      firstScreen.orderTops.every(
+        (value, index) => index === 0 || value >= firstScreen.orderTops[index - 1]
+      ),
+      '视觉顺序应与 DOM 顺序一致：' + JSON.stringify(firstScreen.orderTops)
+    );
+    assert.ok(firstScreen.scrollWidth <= firstScreen.innerWidth, '390 宽不应横向溢出');
+
+    // 保留已有待办数据，并验证摘要展开与键盘顺序
+    await page.evaluate(() => {
+      localStorage.setItem(
+        'menav_todos_v1',
+        JSON.stringify([
+          { text: '保留任务', done: false },
+          { text: '已完成任务', done: true },
+          { text: '第三项', done: false },
+        ])
+      );
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForMenav(page);
+    await waitForBodyLoaded(page);
+    assert.match(await page.textContent('#todo-summary-text'), /^待办 3 项 · 1 项已完成$/);
+
+    await page.focus('#search');
+    await page.keyboard.press('Tab');
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id || ''),
+      'todo-summary-toggle',
+      '折叠状态下 Tab 应到待办摘要'
+    );
+
+    await page.keyboard.press('Enter');
+    assert.equal(await page.getAttribute('#todo-summary-toggle', 'aria-expanded'), 'true');
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.getElementById('todo-panel')).display),
+      'flex'
+    );
+    assert.equal(await page.locator('#todo-list .todo-item').count(), 3);
+    assert.deepEqual(
+      await page.evaluate(() =>
+        Array.from(document.querySelectorAll('#todo-list .todo-text')).map(
+          (node) => node.textContent
+        )
+      ),
+      ['保留任务', '已完成任务', '第三项']
+    );
+
+    await page.keyboard.press('Tab');
+    assert.equal(
+      await page.evaluate(() => Boolean(document.activeElement?.classList.contains('add-btn'))),
+      true,
+      '展开后 Tab 应进入待办面板'
+    );
+
+    await page.locator('#todo-list .todo-checkbox').first().check();
+    assert.match(await page.textContent('#todo-summary-text'), /^待办 3 项 · 2 项已完成$/);
+
+    await page.focus('#todo-summary-toggle');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.getAttribute('#todo-summary-toggle', 'aria-expanded'), 'false');
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.getElementById('todo-panel')).display),
+      'none'
+    );
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id || ''),
+      'todo-summary-toggle'
+    );
+
+    // 触屏隐藏提示但实体键盘仍可调用 Ctrl+K
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+k');
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id || ''),
+      'search',
+      '实体键盘 Ctrl+K 仍应聚焦搜索'
+    );
+
+    // 搜索引擎菜单：Escape 关闭并把焦点还给按钮
+    await page.focus('.search-engine-toggle');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(
+      () => document.querySelector('.search-engine-dropdown')?.classList.contains('active'),
+      null,
+      { timeout: 5000 }
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => !document.querySelector('.search-engine-dropdown')?.classList.contains('active'),
+      null,
+      { timeout: 5000 }
+    );
+    assert.equal(
+      await page.evaluate(
+        () => document.activeElement?.classList.contains('search-engine-toggle') || false
+      ),
+      true,
+      'Escape 关闭菜单后焦点应回到引擎按钮'
+    );
+
+    // 清空搜索回到首页
+    await page.fill('#search', '知乎');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#search-results .site-card').length > 0,
+      null,
+      { timeout: 10000 }
+    );
+    const searchSubtitle = await page.evaluate(() => {
+      const subtitle = document.querySelector('#search-results .subtitle');
+      return {
+        role: subtitle?.getAttribute('role') || '',
+        live: subtitle?.getAttribute('aria-live') || '',
+      };
+    });
+    assert.equal(searchSubtitle.role, 'status');
+    assert.equal(searchSubtitle.live, 'polite');
+    await page.focus('#search');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => !document.querySelector('#search-results')?.classList.contains('active'),
+      null,
+      { timeout: 5000 }
+    );
+    assert.equal(await page.inputValue('#search'), '');
+    assert.equal(
+      await page.evaluate(() => document.querySelector('.page.active')?.id || ''),
+      'common'
+    );
+
+    // 菜单焦点归还、前进后退与直达链接
+    await page.click('.menu-toggle');
+    await page.waitForFunction(() =>
+      document.querySelector('.sidebar')?.classList.contains('active')
+    );
+    await page.click('.nav-item[data-page="projects"]');
+    await waitForRouteState(page, { pageId: 'projects' });
+    if (
+      await page.evaluate(() => document.querySelector('.sidebar')?.classList.contains('active'))
+    ) {
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(
+        () => !document.querySelector('.sidebar')?.classList.contains('active')
+      );
+    }
+    await page.goBack({ waitUntil: 'domcontentloaded' });
+    await waitForRouteState(page, { pageId: 'common' });
+    await page.goForward({ waitUntil: 'domcontentloaded' });
+    await waitForRouteState(page, { pageId: 'projects' });
+
+    await page.click('.menu-toggle');
+    await page.waitForFunction(() =>
+      document.querySelector('.sidebar')?.classList.contains('active')
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => !document.querySelector('.sidebar')?.classList.contains('active')
+    );
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.classList.contains('menu-toggle') || false),
+      true,
+      'Escape 关闭菜单后焦点应回到菜单按钮'
+    );
+
+    await openPage(page, baseUrl, '/?page=bookmarks');
+    await waitForRouteState(page, { pageId: 'bookmarks' });
+    const deepLink = await page.evaluate(() => ({
+      activePageId: document.querySelector('.page.active')?.id || '',
+      activeNavId: document.querySelector('.nav-item.active')?.getAttribute('data-page') || '',
+    }));
+    assert.equal(deepLink.activePageId, 'bookmarks');
+    assert.equal(deepLink.activeNavId, 'bookmarks');
+    await assertNoHorizontalOverflow(page, '390 书签深链接');
+  } finally {
+    await context.close();
+  }
+}
+
+async function runMobileResponsiveContract(browser, baseUrl) {
+  const viewports = [
+    { name: '320', width: 320, height: 568, mobile: true },
+    { name: '375', width: 375, height: 667, mobile: true },
+    { name: '390', width: 390, height: 844, mobile: true },
+    { name: '430', width: 430, height: 932, mobile: true },
+    { name: 'tablet-768', width: 768, height: 1024, mobile: true },
+    { name: 'tablet-820', width: 820, height: 1180, mobile: false },
+    { name: 'desktop-1280', width: 1280, height: 800, mobile: false },
+  ];
+
+  for (const viewport of viewports) {
+    for (const theme of ['dark', 'light']) {
+      const context = await browser.newContext({
+        viewport: { width: viewport.width, height: viewport.height },
+        hasTouch: viewport.mobile,
+        isMobile: viewport.mobile,
+      });
+      const page = await context.newPage();
+
+      try {
+        await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+        await page.evaluate((value) => localStorage.setItem('theme', value), theme);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await waitForMenav(page);
+        await waitForBodyLoaded(page);
+
+        const state = await page.evaluate(() => {
+          const style = (selector) => {
+            const element = document.querySelector(selector);
+            return element ? getComputedStyle(element) : null;
+          };
+          const tokens = getComputedStyle(document.documentElement);
+          const rect = (selector) => {
+            const element = document.querySelector(selector);
+            if (!element) return null;
+            const box = element.getBoundingClientRect();
+            return { top: box.top, bottom: box.bottom, height: box.height, width: box.width };
+          };
+          return {
+            innerWidth: window.innerWidth,
+            docScrollWidth: document.documentElement.scrollWidth,
+            bodyScrollWidth: document.body.scrollWidth,
+            light: document.documentElement.classList.contains('light-theme'),
+            search: rect('.search-container'),
+            firstCard: rect('.page.active .category .site-card'),
+            clockDisplay: style('.dashboard-clock-card')?.display || '',
+            panelDisplay: style('#todo-panel')?.display || '',
+            panelHeight: rect('#todo-panel')?.height || 0,
+            toggleDisplay: style('#todo-summary-toggle')?.display || '',
+            todoSummaryColor: style('.todo-summary-text')?.color || '',
+            todoSummaryBg: style('#todo-summary-toggle')?.backgroundColor || '',
+            tokens: {
+              textColor: tokens.getPropertyValue('--text-color').trim(),
+              textMuted: tokens.getPropertyValue('--text-muted').trim(),
+              textBright: tokens.getPropertyValue('--text-bright').trim(),
+              accent: tokens.getPropertyValue('--accent-color').trim(),
+              cardBg: tokens.getPropertyValue('--card-bg-gradient-1').trim(),
+              bg: tokens.getPropertyValue('--bg-color').trim(),
+            },
+          };
+        });
+
+        const label = `${viewport.name} ${theme}`;
+        assert.ok(
+          state.docScrollWidth <= state.innerWidth + 1 &&
+            state.bodyScrollWidth <= state.innerWidth + 1,
+          `${label} 不应横向溢出：${JSON.stringify(state)}`
+        );
+        assert.ok(
+          state.search && state.search.width > 0 && state.search.top >= 0,
+          `${label} 搜索框应可见`
+        );
+        assert.equal(state.light, theme === 'light', `${label} 主题应生效`);
+
+        const text = parseCssColor(state.tokens.textColor);
+        const muted = parseCssColor(state.tokens.textMuted);
+        const bright = parseCssColor(state.tokens.textBright);
+        const accent = parseCssColor(state.tokens.accent);
+        const cardBg = parseCssColor(state.tokens.cardBg);
+        const bg = parseCssColor(state.tokens.bg);
+        assert.ok(text && muted && bright && accent && cardBg && bg, `${label} 应能解析主题色`);
+        assert.ok(contrastRatio(text, cardBg) >= 4.5, `${label} 正文对比度不足`);
+        assert.ok(contrastRatio(muted, cardBg) >= 4.5, `${label} 次要文字对比度不足`);
+        assert.ok(contrastRatio(muted, bg) >= 4.5, `${label} 背景次要文字对比度不足`);
+        assert.ok(contrastRatio(bright, cardBg) >= 4.5, `${label} 标题对比度不足`);
+        assert.ok(contrastRatio(accent, bg) >= 4.5, `${label} 强调色对比度不足`);
+        if (state.todoSummaryBg && state.todoSummaryColor) {
+          const summaryBg = parseCssColor(state.todoSummaryBg);
+          const summaryColor = parseCssColor(state.todoSummaryColor);
+          assert.ok(
+            summaryBg && summaryColor && contrastRatio(summaryColor, summaryBg) >= 4.5,
+            `${label} 待办摘要对比度不足`
+          );
+        }
+
+        if (viewport.width <= 430) {
+          assert.ok(
+            state.firstCard && state.firstCard.bottom <= viewport.height,
+            `${label} 首屏应完整显示置顶首行`
+          );
+          assert.equal(state.panelDisplay, 'none', `${label} 手机待办应默认折叠`);
+        }
+        if (viewport.width === 390) {
+          assert.ok(
+            state.firstCard && state.firstCard.top < 420,
+            `${label} 置顶首项应位于首屏靠上位置：${state.firstCard?.top}`
+          );
+        }
+        if (viewport.width >= 820) {
+          assert.notEqual(state.clockDisplay, 'none', `${label} 应保留时钟`);
+          assert.equal(state.panelDisplay, 'flex', `${label} 待办应展开为仪表盘`);
+          assert.equal(state.toggleDisplay, 'none', `${label} 不应显示移动端摘要按钮`);
+          assert.ok(state.panelHeight >= 300, `${label} 桌面待办面板高度应保持仪表盘`);
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  }
+}
+
+async function runPageHeaderContract(browser, baseUrl) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+
+  try {
+    await openPage(page, baseUrl, '/?page=bookmarks');
+    await waitForRouteState(page, { pageId: 'bookmarks' });
+
+    const header = await page.evaluate(() => {
+      const details = document.querySelector('.page.active .page-updated-inline');
+      const summary = details?.querySelector('summary');
+      const detail = details?.querySelector('.page-updated-detail');
+      const time = detail?.querySelector('time');
+      return {
+        tag: details?.tagName || '',
+        summaryText: summary?.textContent?.trim() || '',
+        detailText: detail?.textContent?.trim() || '',
+        timeText: time?.textContent?.trim() || '',
+        timeDatetime: time?.getAttribute('datetime') || '',
+        open: details?.hasAttribute('open') || false,
+        headerText: document.querySelector('.page.active .welcome-section')?.textContent || '',
+      };
+    });
+
+    assert.equal(header.tag, 'DETAILS', '更新时间应放在可展开详情中');
+    assert.match(header.summaryText, /^更新于 \d{1,2} 月 \d{1,2} 日$/, '更新时间应为自然表达');
+    assert.ok(
+      !header.headerText.includes('update:') && !header.headerText.includes('from:'),
+      '不应出现技术格式时间'
+    );
+    assert.match(header.detailText, /完整时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+    assert.match(header.detailText, /来源：/);
+    assert.match(header.timeText, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    assert.ok(!Number.isNaN(Date.parse(header.timeDatetime)), 'time datetime 应为有效时间');
+    assert.equal(header.open, false, '详情默认收起');
+
+    await page.focus('.page.active .page-updated-inline > summary');
+    await page.keyboard.press('Enter');
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document.querySelector('.page.active .page-updated-inline')?.hasAttribute('open') || false
+      ),
+      true,
+      '键盘可展开更新时间详情'
+    );
+    await page.keyboard.press('Enter');
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document.querySelector('.page.active .page-updated-inline')?.hasAttribute('open') || false
+      ),
+      false
+    );
+  } finally {
+    await context.close();
+  }
+}
+
+async function runWeakNetworkCacheContract(browser, baseUrl) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  let mode = 'ok';
+
+  await page.route('**/search-index.json*', async (route) => {
+    if (mode === 'fail') {
+      await route.fulfill({ status: 503, contentType: 'text/plain', body: 'unavailable' });
+      return;
+    }
+    const items =
+      mode === 'updated'
+        ? [
+            makeSearchIndexItem({ title: '知乎', description: '中文问答' }),
+            makeSearchIndexItem({ title: '新条目', description: '更新' }),
+          ]
+        : [
+            makeSearchIndexItem({ title: '知乎', description: '中文问答' }),
+            makeSearchIndexItem({ title: '文档工具', description: '办公文档' }),
+          ];
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: makeSearchIndexPayload(items),
+    });
+  });
+
+  try {
+    await openPage(page, baseUrl, '/');
+    await page.fill('#search', '知乎');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#search-results .site-card').length === 1,
+      null,
+      { timeout: 10000 }
+    );
+    const cacheKeys = await page.evaluate(() =>
+      Object.keys(localStorage).filter((key) => key.includes('search_index_cache'))
+    );
+    assert.ok(cacheKeys.length > 0, '成功加载后应写入搜索索引缓存');
+
+    mode = 'fail';
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForMenav(page);
+    await waitForBodyLoaded(page);
+    await page.fill('#search', '知乎');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#search-results .site-card').length === 1,
+      null,
+      { timeout: 10000 }
+    );
+    const cached = await page.evaluate(() => ({
+      name: document.querySelector('#search-results .site-card')?.getAttribute('data-name') || '',
+      subtitle: document.querySelector('#search-results .subtitle')?.textContent || '',
+      retryHidden: document.querySelector('.search-retry-btn')?.hidden ?? true,
+    }));
+    assert.equal(cached.name, '知乎');
+    assert.match(cached.subtitle, /共找到 1 条匹配项（正在使用已缓存的搜索索引）/);
+    assert.equal(cached.retryHidden, false, '使用缓存时仍应提供重试按钮');
+
+    await page.fill('#search', '文档');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#search-results .site-card')?.getAttribute('data-name') ===
+        '文档工具',
+      null,
+      { timeout: 10000 }
+    );
+
+    await page.fill('#search', '知乎');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#search-results .site-card')?.getAttribute('data-name') === '知乎',
+      null,
+      { timeout: 10000 }
+    );
+
+    await page.click('.search-retry-btn');
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('#search-results .subtitle')?.textContent || '').includes(
+          '搜索索引加载中'
+        ),
+      null,
+      { timeout: 10000 }
+    );
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('#search-results .subtitle')?.textContent || '').includes(
+          '正在使用已缓存的搜索索引'
+        ) && document.querySelectorAll('#search-results .site-card').length === 1,
+      null,
+      { timeout: 10000 }
+    );
+    const retriedCached = await page.evaluate(() => ({
+      name: document.querySelector('#search-results .site-card')?.getAttribute('data-name') || '',
+      retryHidden: document.querySelector('.search-retry-btn')?.hidden ?? true,
+    }));
+    assert.equal(retriedCached.name, '知乎');
+    assert.equal(retriedCached.retryHidden, false);
+
+    mode = 'updated';
+    await page.click('.search-retry-btn');
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('#search-results .subtitle')?.textContent || '').includes(
+          '搜索索引加载中'
+        ),
+      null,
+      { timeout: 10000 }
+    );
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('#search-results .subtitle')?.textContent || '') ===
+        '共找到 1 条匹配项',
+      null,
+      { timeout: 10000 }
+    );
+    const recovered = await page.evaluate(() => ({
+      retryHidden: document.querySelector('.search-retry-btn')?.hidden ?? true,
+    }));
+    assert.equal(recovered.retryHidden, true, '网络恢复后应隐藏重试按钮');
+  } finally {
+    await context.close();
+  }
+}
+
+async function runMobileAccessibilityContract(browser, baseUrl) {
+  // 减少动效
+  {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: 'reduce',
+    });
+    const page = await context.newPage();
+    try {
+      await openPage(page, baseUrl, '/');
+      await waitForBodyLoaded(page);
+      const reduced = await page.evaluate(() => {
+        const chevron = document.querySelector('.todo-summary-chevron');
+        const searchBox = document.querySelector('.search-box');
+        const parseSeconds = (value) =>
+          String(value)
+            .split(',')
+            .map((part) => {
+              const trimmed = part.trim();
+              if (trimmed.endsWith('ms')) return parseFloat(trimmed) / 1000;
+              if (trimmed.endsWith('s')) return parseFloat(trimmed);
+              return 0;
+            })
+            .reduce((max, value) => Math.max(max, value), 0);
+        return {
+          chevronTransition: chevron
+            ? parseSeconds(getComputedStyle(chevron).transitionDuration)
+            : -1,
+          searchTransition: searchBox
+            ? parseSeconds(getComputedStyle(searchBox).transitionDuration)
+            : -1,
+        };
+      });
+      assert.ok(
+        reduced.chevronTransition >= 0 && reduced.chevronTransition <= 0.001,
+        '减少动效时应关闭待办箭头过渡：' + JSON.stringify(reduced)
+      );
+      assert.ok(
+        reduced.searchTransition >= 0 && reduced.searchTransition <= 0.001,
+        '减少动效时应关闭搜索框过渡：' + JSON.stringify(reduced)
+      );
+      await page.click('#todo-summary-toggle');
+      assert.equal(await page.getAttribute('#todo-summary-toggle', 'aria-expanded'), 'true');
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 长标题与 200% 缩放（极窄视口）
+  {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await context.newPage();
+    try {
+      await openPage(page, baseUrl, '/');
+      await waitForBodyLoaded(page);
+      await page.evaluate(() => {
+        const longTitle = '很长的页面标题'.repeat(8);
+        const longSubtitle = 'long subtitle words '.repeat(8);
+        document.querySelector('.welcome-title').textContent = longTitle;
+        document.querySelector('.welcome-subtitle').textContent = longSubtitle;
+      });
+      for (const width of [390, 320, 195]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.waitForTimeout(50);
+        await assertNoHorizontalOverflow(page, `长标题 ${width}`);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 书签页长标题与桌面 200% 缩放
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    try {
+      await openPage(page, baseUrl, '/?page=bookmarks');
+      await waitForRouteState(page, { pageId: 'bookmarks' });
+      await page.evaluate(() => {
+        const title = document.querySelector('.page.active .welcome-title-row h1');
+        if (title) title.textContent = '很长的书签页标题'.repeat(8);
+      });
+      await assertNoHorizontalOverflow(page, '书签页长标题 1280');
+      await page.setViewportSize({ width: 640, height: 400 });
+      await page.waitForTimeout(50);
+      await assertNoHorizontalOverflow(page, '书签页长标题 640（200% 缩放）');
+    } finally {
+      await context.close();
+    }
+  }
+}
+
 async function main() {
   const elapsedMs = startTimer();
   const repoRoot = path.resolve(__dirname, '..', '..');
@@ -1633,6 +2379,11 @@ async function main() {
     await runSearchStaleQueryContract(browser, baseUrl);
     await runSearchHighlightContract(browser, baseUrl);
     await runSearchKeyboardContract(browser, baseUrl);
+    await runMobileHomeContract(browser, baseUrl);
+    await runMobileResponsiveContract(browser, baseUrl);
+    await runPageHeaderContract(browser, baseUrl);
+    await runWeakNetworkCacheContract(browser, baseUrl);
+    await runMobileAccessibilityContract(browser, baseUrl);
     await assertNoConsoleErrors(messages);
 
     log.ok('完成', { ms: elapsedMs(), url: baseUrl });

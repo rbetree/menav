@@ -509,3 +509,30 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* 200% 缩放等极窄视口：引擎按钮只保留图标，搜索框仍可输入 */
+@media (max-width: 280px) {
+  .search-engine-button {
+    width: 44px;
+    flex: 0 0 44px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .search-engine-label {
+    display: none;
+  }
+
+  .search-box input {
+    padding: 0.8rem 1.75rem 0.8rem 0.5rem;
+  }
+
+  .search-box::after {
+    right: 0.5rem;
+  }
+
+  .search-shortcut-hint {
+    display: none;
+  }
+}

@@ -174,3 +174,117 @@ test('搜索索引加载器：共用进行中的请求，就绪后不再请求',
     }
   );
 });
+
+function createFakeLocalStorage() {
+  const store = new Map();
+  return {
+    getItem(key) {
+      return store.has(key) ? store.get(key) : null;
+    },
+    setItem(key, value) {
+      store.set(key, String(value));
+    },
+    removeItem(key) {
+      store.delete(key);
+    },
+    clear() {
+      store.clear();
+    },
+    keys() {
+      return [...store.keys()];
+    },
+  };
+}
+
+async function withFakeWindow(fn) {
+  const originalWindow = globalThis.window;
+  const localStorage = createFakeLocalStorage();
+  globalThis.window = { localStorage };
+  try {
+    return await fn(localStorage);
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  }
+}
+
+test('搜索索引加载器：弱网失败时回退到已有缓存，并允许重试更新', async () => {
+  await withFakeWindow(async () => {
+    const firstState = createState();
+    await withMockFetch(
+      async () => jsonResponse(createPayload([{ pageId: 'common', title: '知乎' }])),
+      async () => {
+        await loadBuildSearchIndex(firstState);
+        assert.equal(firstState.searchIndex.status, 'ready');
+      }
+    );
+
+    const cachedState = createState();
+    let fetchCalls = 0;
+    await withMockFetch(
+      async () => {
+        fetchCalls += 1;
+        if (fetchCalls === 1) throw new TypeError('Failed to fetch');
+        return jsonResponse(createPayload([{ pageId: 'common', title: '文档工具' }]));
+      },
+      async () => {
+        await loadBuildSearchIndex(cachedState);
+        assert.equal(cachedState.searchIndex.status, 'cached');
+        assert.equal(cachedState.searchIndex.source, 'cache');
+        assert.equal(cachedState.searchIndex.error, 'Failed to fetch');
+        assert.equal(cachedState.searchIndex.items[0].title, '知乎');
+        assert.equal(fetchCalls, 1);
+
+        await loadBuildSearchIndex(cachedState);
+        assert.equal(fetchCalls, 2);
+        assert.equal(cachedState.searchIndex.status, 'ready');
+        assert.equal(cachedState.searchIndex.source, 'build');
+        assert.equal(cachedState.searchIndex.error, undefined);
+        assert.equal(cachedState.searchIndex.items[0].title, '文档工具');
+      }
+    );
+  });
+});
+
+test('搜索索引加载器：缓存损坏或无条目时按失败处理', async () => {
+  await withFakeWindow(async (localStorage) => {
+    const firstState = createState();
+    await withMockFetch(
+      async () => jsonResponse(createPayload([{ pageId: 'common', title: '知乎' }])),
+      async () => {
+        await loadBuildSearchIndex(firstState);
+      }
+    );
+    const cacheKey = localStorage.keys()[0];
+    assert.ok(cacheKey, '成功加载后应写入缓存');
+
+    localStorage.setItem(cacheKey, '{broken json');
+    const brokenState = createState();
+    await withMockFetch(
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+      async () => {
+        await loadBuildSearchIndex(brokenState);
+        assert.equal(brokenState.searchIndex.status, 'failed');
+        assert.deepEqual(brokenState.searchIndex.items, []);
+      }
+    );
+
+    localStorage.setItem(
+      cacheKey,
+      JSON.stringify({ schemaVersion: SEARCH_INDEX_SCHEMA_VERSION, items: [] })
+    );
+    const emptyState = createState();
+    await withMockFetch(
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+      async () => {
+        await loadBuildSearchIndex(emptyState);
+        assert.equal(emptyState.searchIndex.status, 'failed');
+        assert.deepEqual(emptyState.searchIndex.items, []);
+      }
+    );
+  });
+});

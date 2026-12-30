@@ -149,8 +149,8 @@ function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
       if (!state.isSearchActive || state.currentSearchEngine !== 'local') return;
       const latestTerm = pendingSearchTerm;
       if (!latestTerm) return;
-      if (state.searchIndex.status === 'ready') {
-        failedSearchTerm = '';
+      if (state.searchIndex.status === 'ready' || state.searchIndex.status === 'cached') {
+        if (state.searchIndex.status === 'ready') failedSearchTerm = '';
         runLocalSearch(latestTerm);
         return;
       }
@@ -161,7 +161,7 @@ function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
   }
 
   function retrySearchIndexLoad(): void {
-    if (state.searchIndex.status !== 'failed') return;
+    if (state.searchIndex.status !== 'failed' && state.searchIndex.status !== 'cached') return;
     if (state.currentSearchEngine !== 'local') return;
     const term = pendingSearchTerm || normalizeSearchTerm(searchInputElement.value);
     if (!term) return;
@@ -194,8 +194,8 @@ function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
     searchSequence += 1;
 
     const status = state.searchIndex.status;
-    if (status === 'ready') {
-      failedSearchTerm = '';
+    if (status === 'ready' || status === 'cached') {
+      if (status === 'ready') failedSearchTerm = '';
       runLocalSearch(searchTerm);
       return;
     }

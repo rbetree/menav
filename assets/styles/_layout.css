@@ -43,7 +43,7 @@
 
 .welcome-section-main {
   flex: 1;
-  min-width: 220px;
+  min-width: min(220px, 100%);
 }
 
 .welcome-section-side {
@@ -98,6 +98,15 @@
 .page-updated-inline {
   color: var(--text-muted);
   font-size: 0.9rem;
+  position: relative;
+}
+
+.page-updated-inline > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  cursor: pointer;
+  list-style: none;
   white-space: nowrap;
 }
 
@@ -105,4 +114,33 @@
   color: var(--text-muted);
   font-size: 0.9rem;
   margin: 0.25rem 0 0.75rem;
+}
+.page-updated-inline > summary::-webkit-details-marker {
+  display: none;
+}
+
+.page-updated-inline > summary::after {
+  content: '';
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: 0.15rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform var(--transition-fast);
+  flex: 0 0 auto;
+}
+
+.page-updated-inline[open] > summary::after {
+  transform: rotate(-135deg);
+}
+
+.page-updated-detail {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

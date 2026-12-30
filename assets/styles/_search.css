@@ -152,6 +152,13 @@
   user-select: none;
 }
 
+/* 触屏设备没有实体快捷键提示，隐藏视觉标签；实体键盘仍可触发 Ctrl/Cmd+K */
+@media (hover: none), (pointer: coarse) {
+  .search-shortcut-hint {
+    display: none;
+  }
+}
+
 /* 搜索引擎前缀按钮（方案B：输入框前缀一体化） */
 .search-engine-button {
   display: flex;

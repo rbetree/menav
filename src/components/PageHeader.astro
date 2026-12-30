@@ -1,9 +1,10 @@
 ---
-import { formatDate } from '../lib/view-data/view-utils.ts';
+import { buildPageUpdatedView } from '../lib/view-data/page-updated.ts';
 const { page } = Astro.props;
 const pageId = page?.pageId || '';
 const homePageId = page?.homePageId || '';
 const pageMeta = page?.pageMeta || null;
+const updated = buildPageUpdatedView(pageMeta);
 ---
 
 <div class="welcome-section">
@@ -18,11 +19,14 @@ const pageMeta = page?.pageMeta || null;
         <>
           <div class="welcome-title-row">
             <h1 data-editable="page-title">{page.title}</h1>
-            {pageMeta?.updatedAt && (
-              <span class="page-updated-inline" title={pageMeta.updatedAt}>
-                update: {formatDate(pageMeta.updatedAt, 'YYYY-MM-DD')} | from:{' '}
-                {pageMeta.updatedAtSource}
-              </span>
+            {updated && (
+              <details class="page-updated-inline">
+                <summary>{updated.label}</summary>
+                <span class="page-updated-detail">
+                  完整时间：<time datetime={updated.iso}>{updated.fullTime}</time>
+                  {updated.sourceLabel && <> · 来源：{updated.sourceLabel}</>}
+                </span>
+              </details>
             )}
           </div>
           <p class="subtitle" data-editable="page-subtitle">
