@@ -36,20 +36,16 @@ try {
     document.querySelector('#history-list').textContent.includes('rollback-backup')
   );
 
-  // 跨标签 ETag 冲突：回滚失败不改当前内容，刷新后可重试成功。
+  // 跨标签 ETag 冲突：回滚失败不改当前内容，自动载入最新后可直接重试。
   assert.equal((await app.request('POST', '/api/pages', { label: '其他窗口新增' })).status, 201);
   await page.locator('#history-list [data-action="history-rollback"]').first().click();
   await page.waitForSelector('#confirm-btn');
   await page.locator('#confirm-btn').click();
-  await waitForToast(page, '回滚失败');
-  assert.match([...(await page.locator('.toast').allTextContents())].join(' '), /已在其他窗口更新/);
+  await waitForToast(page, '已载入最新内容，请重试');
   const unchanged = await app.request('GET', '/api/state');
   assert.equal(unchanged.data.length, 2);
   assert.equal(unchanged.data[0].id, 'v1');
-  await page.locator('.side-link[data-action="show-tree"]').click();
-  await page.locator('#btn-refresh').click();
   await page.waitForFunction(() => document.querySelectorAll('.page-block').length === 2);
-  await page.locator('.side-link[data-action="data-page"]').click();
   await page.waitForSelector('#history-list [data-action="history-rollback"]');
   await page.locator('#history-list [data-action="history-rollback"]').last().click();
   await page.waitForSelector('#confirm-btn');
@@ -63,7 +59,7 @@ try {
 
   assert.deepEqual(errors, []);
   assert.deepEqual(cspErrors, []);
-  console.log('管理台历史回归通过：一键回滚、ETag 冲突保留内容与刷新后重试');
+  console.log('管理台历史回归通过：一键回滚、ETag 冲突自动载入与重试');
 } finally {
   await browser.close();
   await app.dispose();

@@ -32,6 +32,50 @@ try {
     schemaVersion: 1,
     pages: [{ id: '1bad', label: '旧标识' }],
   };
+  // 旧备份预检：不支持的版本与损坏的 settings 在选择阶段就拦下。
+  await page.locator('#seed-file').setInputFiles({
+    name: 'old-version.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({ schemaVersion: 0, pages: [{ id: 'legacy', label: '旧版' }] })
+    ),
+  });
+  await page.waitForSelector('#form-error:not([hidden])');
+  assert.match(await page.locator('#form-error').textContent(), /不支持的备份版本/);
+  assert.equal(await page.locator('#seed-preview').textContent(), '');
+  await page.locator('#seed-form button[type="submit"]').click();
+  await page.waitForFunction(() =>
+    document.querySelector('#form-error').textContent.includes('请先选择有效的数据文件')
+  );
+  await page.locator('#seed-file').setInputFiles({
+    name: 'broken-settings.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        schemaVersion: 1,
+        settings: { site: '{bad' },
+        pages: [{ id: 'legacy', label: '旧版' }],
+      })
+    ),
+  });
+  await page.waitForFunction(() =>
+    document.querySelector('#form-error').textContent.includes('settings.site 不是有效 JSON')
+  );
+  // 缺少版本标记的种子格式给出提示但仍允许导入。
+  await page.locator('#seed-file').setInputFiles({
+    name: 'legacy-seed.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        settings: { site: JSON.stringify({ title: '旧标题' }) },
+        pages: [{ id: 'legacy', label: '旧版' }],
+      })
+    ),
+  });
+  await page.waitForFunction(() =>
+    document.querySelector('#seed-preview').textContent.includes('旧版或种子格式备份')
+  );
+  assert.match(await page.locator('#seed-preview').textContent(), /缺少版本标记/);
   await page.locator('#seed-file').setInputFiles({
     name: 'invalid.json',
     mimeType: 'application/json',

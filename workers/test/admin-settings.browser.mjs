@@ -109,9 +109,75 @@ try {
   assert.equal(putCount, 1);
   await page.unroute('**/api/settings/site');
 
+  // 保存失败后再试：已填内容保留，恢复后重新保存成功。
+  await page.locator('#f-sc-footer').fill('失败后重试的页脚');
+  await page.route('**/api/settings/site', (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: false,
+        error: 'internal_error',
+        detail: '服务暂时不可用，请稍后重试',
+      }),
+    })
+  );
+  await page.locator('[data-action="save-site-config"]').click();
+  await page.waitForSelector('#form-error:not([hidden])');
+  assert.match(await page.locator('#form-error').textContent(), /服务暂时不可用/);
+  assert.equal(await page.locator('#f-sc-footer').inputValue(), '失败后重试的页脚');
+  await page.unroute('**/api/settings/site');
+  const retryResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' && response.url().includes('/api/settings/site')
+  );
+  await page.locator('[data-action="save-site-config"]').click();
+  assert.equal((await retryResponse).status(), 200);
+  await page.waitForFunction(() => document.querySelector('#form-error').hidden);
+  let current = JSON.parse((await app.request('GET', '/api/settings')).data.site);
+  assert.equal(current.footer, '失败后重试的页脚');
+
+  // 跨标签 ETag 冲突：保留已填内容，载入最新后再次保存成功。
+  const settingsRes = await app.request('GET', '/api/settings');
+  const etag = settingsRes.headers.get('etag');
+  assert.ok(etag);
+  assert.equal(
+    (
+      await app.request(
+        'PUT',
+        '/api/settings/site',
+        { og: { type: 'website' } },
+        { 'if-match': etag }
+      )
+    ).status,
+    200
+  );
+  await page.locator('#f-sc-fonts-weight').fill('700');
+  const conflictResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' && response.url().includes('/api/settings/site')
+  );
+  await page.locator('[data-action="save-site-config"]').click();
+  assert.equal((await conflictResponse).status(), 409);
+  await page.waitForSelector('#form-error:not([hidden])');
+  assert.match(await page.locator('#form-error').textContent(), /已在其他窗口更新/);
+  assert.equal(await page.locator('#f-sc-fonts-weight').inputValue(), '700');
+  await page.locator('.conflict-retry').click();
+  await page.waitForFunction(() => document.querySelector('#form-error').hidden);
+  const retriedSave = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' && response.url().includes('/api/settings/site')
+  );
+  await page.locator('[data-action="save-site-config"]').click();
+  assert.equal((await retriedSave).status(), 200);
+  await page.waitForFunction(() => document.querySelector('#form-error').hidden);
+  current = JSON.parse((await app.request('GET', '/api/settings')).data.site);
+  assert.equal(current.fonts.weight, '700');
+  assert.deepEqual(current.og, { type: 'website' });
+
   assert.deepEqual(errors, []);
   assert.deepEqual(cspErrors, []);
-  console.log('管理台设置回归通过：有效字体配置往返、字段保留与重复提交拦截');
+  console.log('管理台设置回归通过：有效字体配置往返、失败重试、ETag 冲突恢复与重复提交拦截');
 } finally {
   await browser.close();
   await app.dispose();

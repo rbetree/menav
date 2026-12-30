@@ -2,6 +2,7 @@
 /* 管理台历史快照与一键回滚。 */
 (function (ns) {
   const { api, writeErr, toast, esc } = ns;
+  let rollbackInFlight = false;
 
   async function loadHistory() {
     const box = document.getElementById('history-list');
@@ -35,24 +36,37 @@
   }
 
   async function rollbackHistory(id) {
-    const r = await api('POST', '/api/history/' + encodeURIComponent(id) + '/rollback', {});
-    if (!r.ok) {
-      toast('回滚失败：' + writeErr(r), 'error');
-      return;
+    if (rollbackInFlight) return;
+    rollbackInFlight = true;
+    try {
+      const r = await api('POST', '/api/history/' + encodeURIComponent(id) + '/rollback', {});
+      if (!r.ok) {
+        if (r.error === 'revision_conflict') {
+          // 冲突时刷新内容与 ETag，保留历史列表后可直接重试。
+          toast('回滚失败：内容已在其他窗口更新，已载入最新内容，请重试', 'error');
+          await ns.loadState({ silent: true });
+          await loadHistory();
+          return;
+        }
+        toast('回滚失败：' + writeErr(r), 'error');
+        return;
+      }
+      const publish = r.publish || {};
+      if (publish.wired === false) {
+        toast('已恢复快照，发布服务未配置，公开站未更新', 'success');
+      } else if (publish.ok === false) {
+        toast('已恢复快照，但发布触发失败：' + (publish.error || '请稍后在后台重试发布'), 'error');
+      } else {
+        toast('已恢复快照并触发发布，发布状态将自动更新', 'success');
+      }
+      if (ns.resetSettings) ns.resetSettings();
+      if (r.etag) ns.stateEtag = r.etag;
+      await ns.loadState({ silent: true });
+      await loadHistory();
+      ns.loadPublishStatus();
+    } finally {
+      rollbackInFlight = false;
     }
-    const publish = r.publish || {};
-    if (publish.wired === false) {
-      toast('已恢复快照，发布服务未配置，公开站未更新', 'success');
-    } else if (publish.ok === false) {
-      toast('已恢复快照，但发布触发失败：' + (publish.error || '请稍后在后台重试发布'), 'error');
-    } else {
-      toast('已恢复快照并触发发布，发布状态将自动更新', 'success');
-    }
-    if (ns.resetSettings) ns.resetSettings();
-    if (r.etag) ns.stateEtag = r.etag;
-    await ns.loadState({ silent: true });
-    await loadHistory();
-    ns.loadPublishStatus();
   }
 
   Object.assign(ns, { loadHistory, rollbackHistory });

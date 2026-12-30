@@ -57,6 +57,47 @@
     toast('已导出备份 menav-backup-v' + revision + '.json', 'success');
   }
 
+  const SEED_SETTING_KEYS = ['site', 'externalData', 'assets'];
+
+  /* 预检备份顶层格式与旧版差异，避免把不兼容的旧备份直接提交到全站替换接口。 */
+  function inspectSeedBackup(parsed) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      throw new Error('备份文件必须是 JSON 对象');
+    if (!Array.isArray(parsed.pages) || !parsed.pages.length)
+      throw new Error('数据文件必须包含非空 pages 数组');
+    if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 1)
+      throw new Error(
+        '不支持的备份版本（schemaVersion=' + parsed.schemaVersion + '），请使用当前版本导出的备份'
+      );
+    if (parsed.settings !== undefined) {
+      if (!parsed.settings || typeof parsed.settings !== 'object' || Array.isArray(parsed.settings))
+        throw new Error('备份中的 settings 必须是对象');
+      for (const [key, value] of Object.entries(parsed.settings)) {
+        if (!SEED_SETTING_KEYS.includes(key)) throw new Error('备份包含不支持的配置键：' + key);
+        if (typeof value !== 'string')
+          throw new Error('备份中的 settings.' + key + ' 必须是 JSON 字符串');
+        let parsedValue;
+        try {
+          parsedValue = JSON.parse(value);
+        } catch {
+          throw new Error('备份中的 settings.' + key + ' 不是有效 JSON');
+        }
+        if (!parsedValue || typeof parsedValue !== 'object' || Array.isArray(parsedValue))
+          throw new Error('备份中的 settings.' + key + ' 必须是 JSON 对象');
+      }
+    }
+    const warnings = [];
+    if (parsed.schemaVersion === undefined) warnings.push('缺少版本标记');
+    if (parsed.settings === undefined) warnings.push('缺少站点配置');
+    const revision = Number.isSafeInteger(parsed.revision) ? parsed.revision : null;
+    if (revision !== null) {
+      const current = Number(String(ns.stateEtag || '').replace(/[^0-9]/g, ''));
+      if (Number.isSafeInteger(current) && current > 0 && revision < current)
+        warnings.push('备份版本 ' + revision + ' 早于当前版本 ' + current);
+    }
+    return { revision, warnings };
+  }
+
   function openSeedImport() {
     const replacing = ns.state.pages.length > 0;
     openModal(
@@ -71,9 +112,12 @@
     );
     const form = document.getElementById('seed-form');
     let seed;
+    let readToken = 0;
     document.getElementById('seed-file').addEventListener('change', async (event) => {
+      const token = ++readToken;
       seed = undefined;
       setFormError('');
+      document.getElementById('seed-preview').textContent = '';
       const file = event.target.files[0];
       if (!file) return;
       if (file.size > 16_000_000) {
@@ -82,12 +126,20 @@
       }
       try {
         const parsed = JSON.parse(await file.text());
-        if (!Array.isArray(parsed.pages) || !parsed.pages.length)
-          throw new Error('数据文件必须包含非空 pages 数组');
+        if (token !== readToken) return;
+        const info = inspectSeedBackup(parsed);
         seed = parsed;
-        document.getElementById('seed-preview').textContent =
-          '已读取 ' + file.name + '，包含 ' + seed.pages.length + ' 个页面。';
+        let preview = '已读取 ' + file.name + '，包含 ' + parsed.pages.length + ' 个页面';
+        if (info.revision !== null) preview += '（备份版本 ' + info.revision + '）';
+        if (info.warnings.length) {
+          preview +=
+            '。注意：这是旧版或种子格式备份，' +
+            info.warnings.join('、') +
+            '，导入后未提供的配置将为空';
+        }
+        document.getElementById('seed-preview').textContent = preview + '。';
       } catch (error) {
+        if (token !== readToken) return;
         setFormError(error instanceof Error ? error.message : '无法读取数据文件');
       }
     });

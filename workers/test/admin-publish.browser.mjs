@@ -84,7 +84,7 @@ try {
     await route.abort('failed');
   });
   await page.locator('#btn-publish').click();
-  await waitForToast(page, '无法连接服务器');
+  await waitForToast(page, '发布请求结果未确认');
   await page.waitForFunction(() =>
     document.querySelector('#publish-status').textContent.includes('正在发布…')
   );
@@ -110,6 +110,28 @@ try {
   assert.equal(status.data.publishedRevision, secondSnapshot.data.revision);
   assert.equal(status.data.pending, false);
 
+  // 未经版本核对不能显示已是最新。
+  await page.route('**/api/publish-status', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        wired: true,
+        revision: 5,
+        publishedRevision: 4,
+        pending: false,
+        job: { id: 'job-x', revision: 4, status: 'published' },
+      }),
+    })
+  );
+  await page.locator('#btn-refresh').click();
+  await page.waitForFunction(() =>
+    document.querySelector('#publish-status').textContent.includes('有未发布的修改')
+  );
+  assert.doesNotMatch(await page.locator('#publish-status').textContent(), /已是最新/);
+  await page.unroute('**/api/publish-status');
+
   // 重复点击立即发布只产生一次请求。
   assert.equal((await app.request('POST', '/api/pages', { label: '重复点击' })).status, 201);
   await page.locator('#btn-refresh').click();
@@ -117,18 +139,28 @@ try {
     document.querySelector('#publish-status').textContent.includes('有未发布的修改')
   );
   const postsBefore = rebuildPosts;
+  await page.route('**/api/rebuild', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await route.continue();
+  });
+  const publishResponse = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && response.url().includes('/api/rebuild')
+  );
   await page.evaluate(() => {
     const button = document.getElementById('btn-publish');
-    button.click();
-    button.click();
+    const click = () => button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    click();
+    click();
   });
-  await page.waitForTimeout(400);
+  await publishResponse;
+  await page.waitForTimeout(300);
   assert.equal(rebuildPosts - postsBefore, 1);
   assert.equal(cf.deployments.length, 3);
+  await page.unroute('**/api/rebuild');
 
   assert.deepEqual(errors, []);
   assert.deepEqual(cspErrors, []);
-  console.log('管理台发布回归通过：失败重试、响应丢失核对与重复点击拦截');
+  console.log('管理台发布回归通过：失败重试、响应丢失核对、版本核对与重复点击拦截');
 } finally {
   await browser.close();
   await app.dispose();

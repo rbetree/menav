@@ -423,6 +423,7 @@
         patch.favicon = val('sc-favicon');
         const res = await api('PUT', '/api/settings/site', patch, settingsEtag);
         if (res.ok) {
+          setFormError('');
           settingsCache = null;
           if (res.etag) {
             settingsEtag = res.etag;
@@ -430,7 +431,12 @@
           }
           toast('站点设置已保存', 'success');
         } else {
-          setFormError(writeErr(res));
+          setFormError(writeErr(res), {
+            onReload: (stateResponse) => {
+              settingsCache = null;
+              settingsEtag = stateResponse.etag || null;
+            },
+          });
         }
       });
     });

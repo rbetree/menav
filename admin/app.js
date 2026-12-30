@@ -46,6 +46,8 @@ const {
   publish,
   forceRebuild,
   loadPublishStatus,
+  startPublishPolling,
+  stopPublishPolling,
   loadHistory,
   rollbackHistory,
   openSettings,
@@ -975,6 +977,9 @@ function showPage(page) {
   dataPage.hidden = page !== 'data';
   siteConfigPage.hidden = page !== 'site-config';
   setSideNav(page === 'tree' ? 'show-tree' : page === 'data' ? 'data-page' : 'open-site-config');
+  // 发布状态只在页面管理可见，切到其他页面时停止轮询。
+  if (page === 'tree') startPublishPolling();
+  else stopPublishPolling();
   if (page === 'data') dataPage.querySelector('h1')?.focus();
   else if (page === 'site-config') siteConfigPage.querySelector('h1')?.focus();
   else document.getElementById('tree-search')?.focus();
