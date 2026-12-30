@@ -2,12 +2,17 @@ const fs = require('node:fs');
 const dns = require('node:dns').promises;
 const originalLookup = dns.lookup.bind(dns);
 const originalFetch = globalThis.fetch;
+const TEST_DNS_ADDRESS = { address: '93.184.216.34', family: 4 };
+const MOCKED_DNS_HOSTS = new Set(['api.github.com', 'raw.githubusercontent.com', 'github.com']);
 
 // 仅用于构建集成测试：实际同步脚本照常执行，外站响应保持可重复。
-dns.lookup = (hostname, options) =>
-  hostname.endsWith('.example')
-    ? Promise.resolve([{ address: '93.184.216.34', family: 4 }])
-    : originalLookup(hostname, options);
+dns.lookup = (hostname, options) => {
+  const normalized = String(hostname).toLowerCase();
+  if (normalized.endsWith('.example') || MOCKED_DNS_HOSTS.has(normalized)) {
+    return Promise.resolve(options && options.all ? [TEST_DNS_ADDRESS] : TEST_DNS_ADDRESS);
+  }
+  return originalLookup(hostname, options);
+};
 
 globalThis.fetch = async (input, options) => {
   const url = new URL(String(input));
