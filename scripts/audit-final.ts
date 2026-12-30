@@ -415,9 +415,16 @@ function extractNpmRunCommands(markdown: string): string[] {
     block.split(/\r?\n/).forEach((rawLine) => {
       const line = rawLine.trim();
       if (!line || line.startsWith('#')) return;
-      const pattern = /(?:^|[\s;])npm run ([\w:-]+)/g;
+      const pattern = /(?:^|[\s;])npm run\s+([^&#|;]+)/g;
       let match: RegExpExecArray | null;
-      while ((match = pattern.exec(line))) commands.add(`npm run ${match[1]}`);
+      while ((match = pattern.exec(line))) {
+        // 允许 npm run --silent <script> 这类 npm 前置参数，取第一个非选项词作为脚本名
+        const script = match[1]
+          .trim()
+          .split(/\s+/)
+          .find((token) => token && !token.startsWith('-'));
+        if (script && /^[\w:-]+$/.test(script)) commands.add(`npm run ${script}`);
+      }
     });
   });
   return [...commands];
