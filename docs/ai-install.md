@@ -40,32 +40,35 @@
 
 ## 本地预览
 
-在空目录执行（已有 MeNav 目录时跳过前两行；已有依赖先确认可用，不要盲目重装）：
+在空目录执行（已有 MeNav 目录时跳过前两行；已有依赖时 `setup` 会先验证再决定是否安装，不要盲目重装）：
 
 ```bash
 git clone https://github.com/rbetree/menav.git
 cd menav
-npm ci
-npm run dev:offline
+npm run setup -- --target local
 ```
 
+- `npm run setup -- --target local` 是新克隆的统一入口：缺少 `node_modules` 时执行 `npm ci`，已有可用依赖时跳过；`node_modules` 存在但不完整时停止并提示手动 `npm ci`，不会自动清空。随后构建并启动本地预览（等价于 `npm run dev:offline`）。已有 `config/user/` 不会被覆盖。
+- 只读预检：`npm run --silent setup -- --target local --plan --json` 不安装、不写入，列出可继续与缺少的条件、预期变更和下一步。一次性构建校验：`npm run --silent setup -- --target local --build --json`。`--json` 时 stdout 只有一个 JSON 对象，日志在 stderr；经 npm 调用必须加 `--silent`。停止预览按 `Ctrl+C` 或关闭标准输入。
+- 退出码：0 该模式完成，2 参数或配置错误，3 等待身份或授权，4 目标冲突，5 执行失败，6 验证失败，7 超时或中断待核实。错误结果包含 `retryable` 与 `nextAction`；中断后重跑会沿用已完成步骤。
 - 从日志获取端口（默认 5173）。检查首页、`/?page=bookmarks` 与同目录的 `search-index.json`；默认示例在本地搜索输入 `zhihu` 应出现「知乎」，定制站改用实际页面 ID 与已有收藏。
 - 只预览示例无需初始化。用户要修改内容时先停止预览，运行 `npm run init-config -- --template minimal`（新站推荐）或 `npm run init-config`（完整示例），再编辑 `config/user/pages/common.yml` 的第一条网站。已有 `config/user/` 时初始化不会覆盖。
-- 修改后运行 `npm run config:doctor`、`npm run build`，检查 `dist/index.html`、`dist/404.html` 与 `dist/search-index.json`，再重启 `npm run dev:offline` 预览。需要刷新 RSS/GitHub 数据时运行 `npm run sync`。
+- 修改后运行 `npm run config:doctor`、`npm run build`，检查 `dist/index.html`、`dist/404.html` 与 `dist/search-index.json`，再重启 `npm run setup -- --target local` 预览。需要刷新 RSS/GitHub 数据时运行 `npm run sync`。
 - 只在用户要求时导入书签：确认 `bookmarks/` 顶层只有一份普通 HTML，备份已有 `config/user/pages/bookmarks.yml`，运行 `npm run import-bookmarks` 后检查 `dev/bookmark-import-result.json` 的 `status`、`counts` 与 `diagnostics`。失败或输出不符时停止，不要发布。提交前运行 `npm run check`。
-- 失败恢复：Node 版本不符时切换 Node 24；端口被占用时设置 `PORT` 或 `MENAV_PORT`；配置报错按 `config:doctor` 的修复片段处理；`npm ci` 失败先检查网络与 Node 版本再重试。
+- 失败恢复：Node 版本不符时切换 Node 24；端口被占用时加 `--port <端口>`（或设置 `PORT` / `MENAV_PORT`）；配置报错按 `config:doctor` 的修复片段处理；`npm ci` 失败先检查网络与 Node 版本再重试。
 
 ## 静态发布
 
 ### GitHub Pages
 
-1. 使用 `gh auth status` 检查登录；未登录时让用户完成浏览器授权。使用用户指定的仓库；新部署可在用户同意后用 `gh repo fork rbetree/menav --clone`，进入目标目录后再次核对远端，不把个人内容推到上游。
-2. 确认仓库可见性、Pages 权限与站点访问范围（私有仓库也可能发布公开站点，见[官方说明](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)）。检查 `ENABLE_GITHUB_PAGES` 是否为 `false`；为 `false` 时先确认是否有其他发布渠道。检查待公开文件与书签，`hidden` 不限制访问。
-3. 按 [install.md 的 GitHub Pages 章节](install.md#21-github-pages推荐) 在 Actions 启用工作流；需要时执行 `gh workflow enable "Build and Deploy Site"`。仓库级 Actions 未启用或受组织策略限制时，说明需要用户完成的动作。
-4. 在已核实的目标仓库执行 `gh api "repos/{owner}/{repo}/pages"` 检查来源。已经是 `workflow` 时跳过；已存在且确认需要切换时用 `PUT`，确定站点尚未创建且有管理权限时用 `POST`，请求字段为 `build_type=workflow`。不要把权限或网络错误当作未创建。
-5. 只部署示例时无需推送配置，可执行 `gh workflow run "Build and Deploy Site" --ref main`。发布个人配置时先检查暂存差异，取得授权后推送到目标仓库，等待自动部署；确认未触发才手动运行。
-6. 用 `gh run list --workflow "Build and Deploy Site" --branch main` 找到本次运行，按提交、触发方式与时间核对；`gh run watch <run-id> --exit-status` 等待完成，确认 `deploy` 作业成功。用 `gh api "repos/{owner}/{repo}/pages" --jq .html_url` 获取地址，保留项目子路径，复查首页、`/?page=bookmarks` 与搜索。参考 [GitHub CLI](https://cli.github.com/manual/gh_run_watch) 与 [Pages API](https://docs.github.com/en/rest/pages/pages)。
-7. 失败阶段对应处理：认证失败先补登录或权限；未触发按第 5 步手动运行；构建失败查看日志中的配置校验、书签导入或构建错误，修复后重跑；权限或网络错误不要当成资源不存在而重复创建。撤销方式见 install.md。
+1. 先运行只读计划 `npm run --silent setup -- --target github-pages --plan --json`（可加 `--repo owner/name`、`--branch main`）。它只通过 `gh` 只读 API 检查登录账号、仓库写权限、是否为 MeNav 仓库、目标分支、工作流状态、`ENABLE_GITHUB_PAGES` 与 Pages 来源，列出资源标识、可见性、预期变更、费用风险、跳过理由和需授权项，不写入任何远程资源。按退出码判断：0 计划可读，2 参数或配置错误，3 未登录或权限不足，4 目标不存在或同名冲突，5 网络失败（可重试），7 超时。当前版本只提供只读计划，`--apply` 返回退出码 2；实际配置按下列手动步骤执行。
+2. 使用 `gh auth status` 检查登录；未登录时让用户完成浏览器授权。使用用户指定的仓库；新部署可在用户同意后用 `gh repo fork rbetree/menav --clone`，进入目标目录后再次核对远端，不把个人内容推到上游。
+3. 确认仓库可见性、Pages 权限与站点访问范围（私有仓库也可能发布公开站点，见[官方说明](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)）。检查 `ENABLE_GITHUB_PAGES` 是否为 `false`；为 `false` 时先确认是否有其他发布渠道。检查待公开文件与书签，`hidden` 不限制访问。
+4. 按 [install.md 的 GitHub Pages 章节](install.md#21-github-pages推荐) 在 Actions 启用工作流；需要时执行 `gh workflow enable "Build and Deploy Site"`。仓库级 Actions 未启用或受组织策略限制时，说明需要用户完成的动作。
+5. 在已核实的目标仓库执行 `gh api "repos/{owner}/{repo}/pages"` 检查来源。已经是 `workflow` 时跳过；已存在且确认需要切换时用 `PUT`，确定站点尚未创建且有管理权限时用 `POST`，请求字段为 `build_type=workflow`。不要把权限或网络错误当作未创建。
+6. 只部署示例时无需推送配置，可执行 `gh workflow run "Build and Deploy Site" --ref main`。发布个人配置时先检查暂存差异，取得授权后推送到目标仓库，等待自动部署；确认未触发才手动运行。
+7. 用 `gh run list --workflow "Build and Deploy Site" --branch main` 找到本次运行，按提交、触发方式与时间核对；`gh run watch <run-id> --exit-status` 等待完成，确认 `deploy` 作业成功。用 `gh api "repos/{owner}/{repo}/pages" --jq .html_url` 获取地址，保留项目子路径，再用 `npm run --silent verify -- --url <站点地址> --json` 复查首页、页面直达、索引、搜索与子路径资源；`verify` 退出码 0 表示通过（含浏览器缺失时的 `partial` 部分验收），6 验证失败，7 超时待核实，`--require-browser` 可要求完整验收。参考 [GitHub CLI](https://cli.github.com/manual/gh_run_watch) 与 [Pages API](https://docs.github.com/en/rest/pages/pages)。
+8. 失败阶段对应处理：认证失败先补登录或权限；未触发按第 6 步手动运行；构建失败查看日志中的配置校验、书签导入或构建错误，修复后重跑；权限或网络错误不要当成资源不存在而重复创建。撤销方式见 install.md。
 
 ### 其他托管
 
@@ -83,4 +86,4 @@ npm run dev:offline
 
 ## 交付结果
 
-报告目标、实际访问地址、数据来源、已执行的检查、线上版本与未验证项。失败时说明停在哪一步、已经写入了什么、下一步如何安全重试；未完成发布时不要把构建通过写成上线成功。
+报告目标、实际访问地址、数据来源、已执行的检查、线上版本与未验证项。`built`、`deployed`、`verified` 分开说明；浏览器缺失时把验证标为部分验收（`partial`）。失败时说明停在哪一步、已经写入了什么、下一步如何安全重试；未完成发布时不要把构建通过写成上线成功。

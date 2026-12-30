@@ -38,6 +38,11 @@ test('文档命令：按代码块中的真实命令匹配，dev:offline 不计�
 
   const commented = extractNpmRunCommands('```bash\n# npm run dev\nnpm run check # 注释\n```');
   assert.deepEqual(commented, ['npm run check']);
+
+  const silent = extractNpmRunCommands(
+    '```bash\nnpm run --silent setup -- --target local --json\n```'
+  );
+  assert.deepEqual(silent, ['npm run setup']);
 });
 
 test('文档命令：开发指南维护完整清单，其余文档的命令都存在于 package.json', () => {

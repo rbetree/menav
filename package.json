@@ -21,6 +21,8 @@
     "generate": "node -r ./scripts/register-ts.cjs ./scripts/generate.ts",
     "dev": "node -r ./scripts/register-ts.cjs ./scripts/dev.ts",
     "dev:offline": "node -r ./scripts/register-ts.cjs ./scripts/dev-offline.ts",
+    "setup": "node ./scripts/setup.cjs",
+    "verify": "node ./scripts/verify.cjs",
     "init-config": "node -r ./scripts/register-ts.cjs ./scripts/init-config.ts",
     "config:doctor": "node -r ./scripts/register-ts.cjs ./scripts/config-doctor.ts",
     "clean": "node -r ./scripts/register-ts.cjs ./scripts/clean.ts",

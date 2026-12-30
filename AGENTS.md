@@ -12,6 +12,8 @@ MeNav 把浏览器书签变成个人导航站：Astro 生成单页静态站点�
 ## 常用命令
 
 ```bash
+npm run setup -- --target local  # 新克隆统一入口：按需 npm ci、构建并启动预览（--plan 只读，--build 一次性构建）
+npm run verify -- --url <地址> --json # 核对已部署站点的页面、索引、搜索与资源
 npm run dev:offline   # 本地预览示例站，默认 http://localhost:5173
 npm run config:doctor # 只读配置诊断
 npm run build         # 离线构建到 dist/
