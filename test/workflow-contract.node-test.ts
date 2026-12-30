@@ -23,6 +23,16 @@ test('deploy workflow：书签导入应复用 npm 脚本入口', () => {
   assert.equal(deployWorkflow.includes("'docker/**'"), false);
 });
 
+test('deploy workflow：手动触发支持追踪标识并输出部署地址', () => {
+  const deployWorkflow = read('.github/workflows/deploy.yml');
+
+  assert.ok(deployWorkflow.includes('run-name:'));
+  assert.ok(deployWorkflow.includes('inputs.tracking_id'));
+  assert.ok(deployWorkflow.includes('tracking_id:'));
+  assert.ok(deployWorkflow.includes('type: string'));
+  assert.ok(deployWorkflow.includes('page_url: ${{ steps.deployment.outputs.page_url }}'));
+});
+
 test('ci workflow：默认使用快速 check，并按路径变更触发浏览器契约', () => {
   const ciWorkflow = read('.github/workflows/ci.yml');
   const packageJson = JSON.parse(read('package.json'));
