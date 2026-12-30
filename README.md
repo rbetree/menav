@@ -71,7 +71,7 @@ npm run build
 - [动态后端手册](docs/backend.md)：Cloudflare 后台的安装、账号权限、首发、版本核对、轮换与回滚。
 - [开发与架构说明](docs/development.md)：架构、完整命令清单、测试、CSS 模块与海报复拍。
 - [个人仓库同步演练](docs/sync-rehearsal.md)：保护范围、升级演练、冲突停止、验证与回退流程。
-- [路线图](docs/roadmap.md)、[更新记录](CHANGELOG.md) 与[迁移说明](docs/migrations/2026-12-31.md)。
+- [路线图](docs/roadmap.md)、[更新记录](docs/CHANGELOG.md) 与[迁移说明](docs/migrations/2026-12-31.md)。
 
 <details>
 <summary>开发、检查与贡献</summary>

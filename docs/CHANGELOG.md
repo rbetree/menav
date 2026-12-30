@@ -80,7 +80,7 @@
 
 关联 Issue：[#30](https://github.com/rbetree/menav/issues/30)
 
-细节见：[`docs/migrations/2026-01-02.md`](docs/migrations/2026-01-02.md)
+细节见：[`docs/migrations/2026-01-02.md`](migrations/2026-01-02.md)
 
 **1. 外部资源可用性**
 
@@ -99,7 +99,7 @@
 
 ### 2025/12/27
 
-细节见：[`docs/migrations/2025-12-27.md`](docs/migrations/2025-12-27.md)
+细节见：[`docs/migrations/2025-12-27.md`](migrations/2025-12-27.md)
 
 **1. 页面模板差异化改进（Phase 1/Phase 2）**
 
