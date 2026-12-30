@@ -31,6 +31,9 @@ const articleCards = articlesCategories.flatMap((category) => category.cards || 
           <p class="subtitle" data-editable="page-subtitle" role="status" aria-live="polite">
             在所有页面中找到的匹配项
           </p>
+          <button type="button" class="search-retry-btn" hidden>
+            重试加载搜索索引
+          </button>
         </div>
       </div>
       {navigation.map((item) => (

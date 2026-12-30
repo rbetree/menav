@@ -6,6 +6,7 @@ const SELECTORS = {
   searchBox: '.search-box',
   searchResultsPage: 'search-results',
   searchSection: '.search-section',
+  searchRetryButton: '.search-retry-btn',
   searchEngineToggle: '.search-engine-toggle',
   searchEngineIcon: '.search-engine-icon',
   searchEngineLabel: '.search-engine-label',
