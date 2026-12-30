@@ -18,15 +18,28 @@
 ```bash
 git clone https://github.com/rbetree/menav.git
 cd menav
-npm ci
-npm run dev:offline
+npm run setup -- --target local
 ```
+
+`npm run setup -- --target local` 是新克隆的统一入口：缺少 `node_modules` 时先按 lockfile 执行 `npm ci`，已有可用依赖时跳过安装，然后构建并启动本地预览（默认 `http://localhost:5173`）。已有 `config/user/` 不会被覆盖；`node_modules` 存在但不完整时脚本会停止并提示手动运行 `npm ci`，不会自动清空重装。
+
+**只读预检与机器输出**：
+
+```bash
+npm run --silent setup -- --target local --plan --json
+npm run --silent setup -- --target local --build --json
+```
+
+- `--plan` 只读：不安装、不创建、不写配置，输出可继续与缺少的条件、预期变更和下一步。
+- `--build` 一次性构建校验，完成后退出，适合 CI 使用；`--json` 时 stdout 只有一个 JSON 对象，子进程日志与诊断走已脱敏的 stderr。经 npm 调用时加 `--silent`，避免 npm 在 stdout 打印脚本横幅。
+- 停止预览：按 `Ctrl+C`，或关闭标准输入。
+- 退出码：0 表示该模式完成，2 参数或配置错误，3 等待身份或授权，4 目标冲突，5 执行失败，6 验证失败，7 超时或中断待核实。
 
 **成功标志**：终端输出 `就绪` 与 `http://localhost:5173`；打开后首页和 `/?page=bookmarks` 可切换，本地搜索输入 `zhihu` 出现「知乎」。
 
 **说明**：
 
-- `npm ci` 按 lockfile 安装依赖，首次需要网络；已有依赖时先确认可用，不要盲目重装。
+- `npm ci` 按 lockfile 安装依赖，首次需要网络；已有依赖时先确认可用，不要盲目重装。`npm run setup -- --target local` 等价于按需 `npm ci` 后再执行 `npm run dev:offline`。
 - `dev:offline` 只跳过 RSS 与 GitHub 的外部同步，不表示完全离线；需要刷新这些数据时运行 `npm run sync`。
 - 只预览示例无需初始化配置。需要修改内容时按 [配置指南](configuration.md#修改第一条链接) 运行 `npm run init-config`，编辑 `config/user/pages/common.yml` 的第一条网站，再 `npm run build` 并检查 `dist/`。
 - 可选导入书签：将浏览器导出的**一份** HTML 放入 `bookmarks/` 后运行 `npm run import-bookmarks`；也可以先运行 `npm run import-preview` 在本机浏览器预览、勾选目录、查看差异并下载 YAML/配置包或应用与撤销，详见[书签导入指南](bookmarks.md)。
@@ -45,6 +58,14 @@ npm run dev:offline
 ### 2.1 GitHub Pages（推荐）
 
 **前置**：GitHub 账号；仓库能启用 Pages 与 Actions（GitHub Free 的 Pages 对仓库可见性有要求，私有仓库公开站点的限制见[官方说明](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)）；仓库变量 `ENABLE_GITHUB_PAGES` 不为 `false`。
+
+**只读计划**（可选，不写入任何远程资源）：
+
+```bash
+npm run --silent setup -- --target github-pages --plan --json
+```
+
+计划经 `gh` 只读 API 检查登录账号、目标仓库与写权限、是否为 MeNav 仓库、目标分支、工作流状态、`ENABLE_GITHUB_PAGES` 与 Pages 来源，列出资源标识、可见性、预期变更、费用风险与需授权项。`--repo owner/name` 指定仓库（默认读取 `origin` 远端），`--branch` 指定目标分支（默认 `main`）。当前版本只提供只读计划，实际配置按下面步骤手动完成；`--apply` 会返回退出码 2。计划退出码：0 计划可读，2 参数或配置错误，3 未登录或权限不足，4 目标不存在或同名冲突，5 网络失败，7 超时。
 
 **最短操作**：
 
@@ -178,11 +199,13 @@ server {
 
 ```bash
 npm run check
+npm run --silent verify -- --url https://example.org/menav/ --json
 ```
 
 - 确认 `dist/index.html`、`dist/404.html`、`dist/search-index.json` 已生成。
 - 打开线上地址，检查首页、`/?page=bookmarks` 与本地搜索（默认示例输入 `zhihu`）。
 - 修改过仓库代码或配置时，提交前运行 `npm run check`。
+- `verify` 检查主页、运行时配置与预期版本、页面直达（单页回退返回 200 时仍核对页面结构）、搜索索引状态与内容版本、搜索词命中及子路径资源；默认尝试用 Playwright 浏览器打开页面、直达页面并试搜，缺少浏览器时结果标为 `partial`（部分验收）并返回退出码 0。`--no-browser` 跳过浏览器验收，`--require-browser` 要求完整验收；`--page`、`--query`、`--expect-version` 可按自定义站调整。退出码 0 完成（含部分验收），2 参数错误，6 验证失败，7 超时待核实。
 
 ## 三、动态后台（形态二）
 
@@ -190,12 +213,12 @@ Cloudflare 动态后台有独立的安装顺序与资源边界，见 [动态后�
 
 ## 四、平台与验证范围
 
-| 平台                  | 仓库提供的入口                                 | 当前验证范围                                         |
-| --------------------- | ---------------------------------------------- | ---------------------------------------------------- |
-| 本地预览              | `npm run dev:offline`、`npm run build`         | 干净副本已验证预览、搜索与构建                       |
-| GitHub Pages          | `.github/workflows/deploy.yml`                 | 工作流与手动运行路径已配置；自动化入口见后续计划     |
-| Vercel / Netlify      | `vercel.json`、`netlify.toml`、`npm run build` | 配置文件与构建脚本存在，平台控制台步骤未逐项实测     |
-| Cloudflare Pages 直传 | `pages:create`、`pages:deploy`                 | 脚本与工作区保护已实现，真实账号发布需按目标账号验证 |
-| Docker                | `Dockerfile`、`docker-compose.yml`、`docker/`  | 镜像与 Compose 配置存在，容器运行需在目标环境验证    |
-| 自有服务器            | `dist/` 与 `npm run build`                     | 静态产物结构已验证                                   |
-| Cloudflare 动态后台   | `backend:*` 脚本与 `docs/backend.md`           | 见 [动态后端手册](backend.md)，按目标账号隔离验证    |
+| 平台                  | 仓库提供的入口                                                                  | 当前验证范围                                                   |
+| --------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 本地预览              | `npm run setup -- --target local`、`npm run verify`                             | 干净副本已验证单入口预览、搜索、构建与只读计划                 |
+| GitHub Pages          | `.github/workflows/deploy.yml`、`npm run setup -- --target github-pages --plan` | 工作流与手动运行路径已配置；只读计划已实现，自动执行待后续接入 |
+| Vercel / Netlify      | `vercel.json`、`netlify.toml`、`npm run build`                                  | 配置文件与构建脚本存在，平台控制台步骤未逐项实测               |
+| Cloudflare Pages 直传 | `pages:create`、`pages:deploy`                                                  | 脚本与工作区保护已实现，真实账号发布需按目标账号验证           |
+| Docker                | `Dockerfile`、`docker-compose.yml`、`docker/`                                   | 镜像与 Compose 配置存在，容器运行需在目标环境验证              |
+| 自有服务器            | `dist/` 与 `npm run build`                                                      | 静态产物结构已验证                                             |
+| Cloudflare 动态后台   | `backend:*` 脚本与 `docs/backend.md`                                            | 见 [动态后端手册](backend.md)，按目标账号隔离验证              |
