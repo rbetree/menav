@@ -96,6 +96,7 @@ function getContentType(filePath: string): string {
   if (ext === '.gif') return 'image/gif';
   if (ext === '.webp') return 'image/webp';
   if (ext === '.ico') return 'image/x-icon';
+  if (ext === '.woff2') return 'font/woff2';
   if (ext === '.txt') return 'text/plain; charset=utf-8';
   if (ext === '.xml') return 'application/xml; charset=utf-8';
   if (ext === '.map') return 'application/json; charset=utf-8';

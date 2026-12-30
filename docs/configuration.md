@@ -138,9 +138,20 @@ MeNav 配置系统采用"完全替换"策略（不合并），按以下优先级
 
 4. **字体**
    - `fonts`：对象，用于设置全站基础字体（`body` 等）
-   - `fonts.source: css | google | system`（分别表示第三方 CSS、Google Fonts、系统字体；未配置或为空时默认 `system`，不发起字体请求）
+   - `fonts.source: css | google | system`（分别表示字体 CSS、Google Fonts、系统字体；未配置或为空时默认 `system`，不发起字体请求，用于兼容旧配置与旧快照）
    - `fonts.cssUrl`、`fonts.family`：字符串；`fonts.weight`：字符串或数字；`source: css` 需要 `cssUrl`，`source: google` 需要 `family`（缺失时不发起 Google Fonts 请求），`css`/`system` 缺省 `family` 使用系统字体栈
-   - 可选 `fonts.preload: true`：用 `preload + onload` 的方式非阻塞加载外链字体 CSS（更利于首屏性能）
+   - 可选 `fonts.preload: true`：用 `preload + onload` 的方式非阻塞加载外链字体 CSS（更利于首屏性能）；内置文楷默认 `false`，使用常规样式表加载与 `font-display: swap`
+   - 新站默认使用随仓库提供的内置霞鹜文楷（`lxgw-wenkai-webfont@1.7.0`，OFL-1.1）：
+     ```yaml
+     fonts:
+       source: css
+       cssUrl: ./assets/fonts/wenkai/style.css
+       family: LXGW WenKai, system-ui, sans-serif
+       weight: normal
+       preload: false
+     ```
+   - 构建时仅在 `source: css` 且 `cssUrl` 为内置相对地址 `./assets/fonts/wenkai/style.css` 时，从依赖复制 400/700 字重的 woff2 分片并合并两份 CSS 到 `assets/fonts/wenkai/`（同时复制 `OFL.txt` 与 `LICENSE`）；浏览器按 `unicode-range` 只请求当前页面用到的分片，不预载全部字体。字体加载失败时按 `family` 回退到 `system-ui, sans-serif`。
+   - 已显式选择 `system`、自定义 `cssUrl` 或 `google` 的站点保持原选择；修改默认模板不会改变已有 `config/user/` 或旧快照。
    - 首页副标题（渐变发光样式）使用全站基础字体（跟随 `fonts` 配置）
 
 5. **主题（默认明暗模式）**
@@ -176,6 +187,29 @@ MeNav 配置系统采用"完全替换"策略（不合并），按以下优先级
    - `github.cacheDir`：projects 仓库元信息缓存目录（默认 `dev`，仓库默认 gitignore）
    - projects 仓库统计信息（language/stars/forks）由 `npm run sync-projects` 自动抓取并写入缓存；`npm run build` 默认不联网
    - GitHub Pages 部署工作流会在构建前执行 `npm run sync`，其中包含 `sync-projects` 和 `sync-heatmap`，并支持定时触发（默认每天 UTC 02:00；可在 `.github/workflows/deploy.yml` 调整）
+
+#### 字体切换、迁移与恢复
+
+已有站点如果显式写了 `fonts.source: system`、自定义 `cssUrl` 或 `google`，升级后保持原选择，不会静默替换已有 CDN 地址。想改用站点自带的霞鹜文楷时，手动替换 `config/user/site.yml` 的 `fonts` 段：
+
+```yaml
+fonts:
+  source: css
+  cssUrl: ./assets/fonts/wenkai/style.css
+  family: LXGW WenKai, system-ui, sans-serif
+  weight: normal
+  preload: false
+```
+
+恢复系统字体或保留原 CDN 地址时，把原来的 `fonts` 段改回即可；也可以直接删除 `fonts` 段，缺失时会按 `system` 兼容兜底，不会自动切换成文楷。修改后运行 `npm run build` 或 `npm run check` 验证。
+
+动态后台的「站点设置 → 字体」会显示实际生效的来源（未配置时显示「系统字体」），保存时完整写回 `source`、`cssUrl`、`family`、`weight`、`preload`；旧 D1 快照缺少 `fonts` 时保持系统字体，不会混入默认文楷值。
+
+默认示例的实测数据（离线、1280×800 首次加载）：
+
+- 静态包总增量约 9.47 MB（未压缩：194 个 woff2 分片 9,250,348 字节 + 合并 CSS 210,526 字节 + 许可 5,409 字节；分片本身已压缩，gzip 后约 9.26 MB）。
+- 冷启动字体请求 21 个：1 个 CSS 210,526 字节 + 20 个按字形请求的 woff2 共 1,038,604 字节，合计 1,249,130 字节；全站本地请求 29 个共 1,876,266 字节，外部字体请求 0。
+- 布局偏移 CLS 约 0.0003。默认使用常规样式表加载和 `font-display: swap`；若弱网下首屏阻塞明显，可再把 `fonts.preload` 设为 `true` 对比。
 
 ### pages/ 页面配置
 
@@ -329,13 +363,27 @@ profile:
   title: '个人导航站'
   subtitle: '我收藏的精选网站'
 
-# 字体：全站基础字体
+# 字体：默认使用站点自带的霞鹜文楷（不请求外部字体域）
 fonts:
   source: css
-  cssUrl: 'https://fontsapi.zeoseven.com/292/main/result.css'
-  preload: true
-  family: 'LXGW WenKai'
+  cssUrl: ./assets/fonts/wenkai/style.css
+  family: LXGW WenKai, system-ui, sans-serif
   weight: normal
+  preload: false
+
+# 切换回系统字体（不发起字体请求）
+# fonts:
+#   source: system
+#   family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif
+#   weight: normal
+
+# 使用第三方字体 CSS（会向该域名发起请求）
+# fonts:
+#   source: css
+#   cssUrl: 'https://fontsapi.zeoseven.com/292/main/result.css'
+#   preload: true
+#   family: 'LXGW WenKai'
+#   weight: normal
 
 # 社交媒体链接
 social:

@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const { chromium } = require('playwright');
@@ -832,12 +834,249 @@ async function runPinyinLazyContract(browser, baseUrl) {
   }
 }
 
+function normalizeFontFamily(value) {
+  return String(value || '')
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
+function isExternalFontUrl(url) {
+  if (/fonts\.googleapis\.com|fonts\.gstatic\.com|fontsapi\.zeoseven\.com/i.test(url)) return true;
+  if (/\.(?:woff2?|ttf|otf)(?:[?#]|$)/i.test(url)) return true;
+  try {
+    return /font|wenkai|zeoseven/i.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function getPlatformFontsForSelector(context, page, selector) {
+  const client = await context.newCDPSession(page);
+  try {
+    await client.send('DOM.enable');
+    await client.send('CSS.enable');
+    const { root } = await client.send('DOM.getDocument', { depth: -1 });
+    const { nodeId } = await client.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    assert.ok(nodeId, `未找到用于字体检查的元素：${selector}`);
+    const { fonts } = await client.send('CSS.getPlatformFontsForNode', { nodeId });
+    return fonts;
+  } finally {
+    await client.detach().catch(() => {});
+  }
+}
+
+async function runFontPageContract(browser, pageUrl, expectedAssetBase) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const blockedExternal = [];
+  const fontResponses = [];
+  const pageErrors = [];
+
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await context.route('**/*', (route) => {
+    const requestUrl = route.request().url();
+    if (!requestUrl.startsWith(new URL(pageUrl).origin)) {
+      blockedExternal.push(requestUrl);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  page.on('response', (response) => {
+    if (response.url().includes('/assets/fonts/wenkai/')) {
+      fontResponses.push({
+        url: response.url(),
+        status: response.status(),
+        contentType: response.headers()['content-type'] || '',
+      });
+    }
+  });
+
+  try {
+    await page.goto(pageUrl, { waitUntil: 'domcontentloaded' });
+    await waitForMenav(page);
+    await waitForBodyLoaded(page);
+    const fontState = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return {
+        loaded: [...document.fonts]
+          .filter((face) => face.status === 'loaded')
+          .map((face) => ({ family: face.family, weight: face.weight })),
+        bodyFont: getComputedStyle(document.body).fontFamily,
+        bodyWeight: getComputedStyle(document.body).fontWeight,
+      };
+    });
+
+    const blockedFontRequests = blockedExternal.filter(isExternalFontUrl);
+    assert.deepEqual(
+      blockedFontRequests,
+      [],
+      `不应发起外部字体请求：${JSON.stringify(blockedFontRequests)}`
+    );
+
+    assert.ok(fontResponses.length > 0, '应请求本地文楷字体资源');
+    fontResponses.forEach((response) => {
+      assert.ok(
+        response.url.startsWith(expectedAssetBase),
+        `字体资源应来自当前站点路径：${response.url}`
+      );
+      assert.equal(response.status, 200, `字体资源响应应为 200：${response.url}`);
+    });
+    const cssResponses = fontResponses.filter((response) => response.url.endsWith('/style.css'));
+    assert.ok(cssResponses.length > 0, '应加载本地文楷样式表');
+    cssResponses.forEach((response) => {
+      assert.match(
+        response.contentType,
+        /^text\/css/,
+        `样式表 MIME 应为 text/css：${response.url}`
+      );
+    });
+    const woff2Responses = fontResponses.filter((response) => response.url.endsWith('.woff2'));
+    assert.ok(woff2Responses.length > 0, '应请求文楷 woff2 分片');
+    woff2Responses.forEach((response) => {
+      assert.equal(
+        response.contentType,
+        'font/woff2',
+        `字体 MIME 应为 font/woff2：${response.url}`
+      );
+    });
+
+    const wenkaiFaces = fontState.loaded.filter(
+      (face) => normalizeFontFamily(face.family) === 'LXGW WenKai'
+    );
+    assert.ok(
+      wenkaiFaces.some((face) => face.weight === '400' || face.weight === 'normal'),
+      'document.fonts.ready 后应加载 400 字重文楷 FontFace：' + JSON.stringify(wenkaiFaces)
+    );
+    assert.ok(
+      wenkaiFaces.some((face) => face.weight === '700'),
+      '粗体中文应加载 700 字重文楷 FontFace：' + JSON.stringify(wenkaiFaces)
+    );
+    assert.match(fontState.bodyFont, /LXGW WenKai/);
+    assert.match(fontState.bodyFont, /system-ui/);
+    assert.match(fontState.bodyFont, /sans-serif/);
+
+    const categoryFonts = await getPlatformFontsForSelector(
+      context,
+      page,
+      '.page.active .category-header h2'
+    );
+    assert.ok(
+      categoryFonts.some(
+        (font) => normalizeFontFamily(font.familyName) === 'LXGW WenKai' && font.isCustomFont
+      ),
+      '分类中文标题应实际使用文楷粗体：' + JSON.stringify(categoryFonts)
+    );
+    const descriptionFonts = await getPlatformFontsForSelector(
+      context,
+      page,
+      '.page.active .site-card-content p'
+    );
+    assert.ok(
+      descriptionFonts.some(
+        (font) => normalizeFontFamily(font.familyName) === 'LXGW WenKai' && font.isCustomFont
+      ),
+      '中文站点描述应实际使用文楷：' + JSON.stringify(descriptionFonts)
+    );
+    assert.deepEqual(pageErrors, [], '字体加载不应产生未捕获异常');
+  } finally {
+    await context.close();
+  }
+}
+
+async function runFontsContract(browser, baseUrl, distDir) {
+  await runFontPageContract(browser, `${baseUrl}/`, `${baseUrl}/assets/fonts/wenkai/`);
+
+  const subpathRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'menav-subpath-'));
+  const subpathDir = path.join(subpathRoot, 'menav');
+  fs.cpSync(distDir, subpathDir, { recursive: true });
+  const { server, port } = await startServer({
+    rootDir: subpathRoot,
+    host: '127.0.0.1',
+    port: 0,
+    strictPort: true,
+  });
+  try {
+    const subpathUrl = `http://127.0.0.1:${port}/menav/`;
+    await runFontPageContract(
+      browser,
+      subpathUrl,
+      `http://127.0.0.1:${port}/menav/assets/fonts/wenkai/`
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(subpathRoot, { recursive: true, force: true });
+  }
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const pageErrors = [];
+  let blockedFontRequests = 0;
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await context.route('**/*', (route) => {
+    const requestUrl = route.request().url();
+    if (!requestUrl.startsWith(baseUrl)) return route.abort();
+    if (requestUrl.includes('/assets/fonts/wenkai/')) {
+      blockedFontRequests += 1;
+      return route.abort();
+    }
+    return route.continue();
+  });
+  try {
+    await openPage(page, baseUrl, '/');
+    await waitForBodyLoaded(page);
+    const fallbackState = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const wenkaiFaces = [...document.fonts].filter(
+        (face) => face.family.replace(/^["']|["']$/g, '').trim() === 'LXGW WenKai'
+      );
+      const sample = document.querySelector('.page.active .site-card-content p');
+      const rect = sample ? sample.getBoundingClientRect() : null;
+      return {
+        loadedWenkai: wenkaiFaces.filter((face) => face.status === 'loaded').length,
+        bodyFont: getComputedStyle(document.body).fontFamily,
+        sampleText: sample ? sample.textContent.trim() : '',
+        sampleVisible: Boolean(
+          sample &&
+          rect &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          getComputedStyle(sample).visibility === 'visible'
+        ),
+      };
+    });
+    assert.ok(blockedFontRequests > 0, '应实际拦截文楷资源请求以模拟字体失效');
+    assert.equal(fallbackState.loadedWenkai, 0, '字体失效时不应有已加载的文楷 FontFace');
+    assert.match(fallbackState.bodyFont, /LXGW WenKai/);
+    assert.match(fallbackState.bodyFont, /system-ui/);
+    assert.match(fallbackState.bodyFont, /sans-serif/);
+    assert.ok(fallbackState.sampleText, '页面应保留站点描述文本');
+    assert.equal(fallbackState.sampleVisible, true, '字体失效时中文文本仍应可见');
+
+    const fallbackFonts = await getPlatformFontsForSelector(
+      context,
+      page,
+      '.page.active .site-card-content p'
+    );
+    assert.ok(fallbackFonts.length > 0, '回退时应实际渲染系统字体');
+    assert.ok(
+      fallbackFonts.every((font) => normalizeFontFamily(font.familyName) !== 'LXGW WenKai'),
+      '字体失效时应回退到可读系统字体：' + JSON.stringify(fallbackFonts)
+    );
+    assert.deepEqual(pageErrors, [], '字体失效时不应产生未捕获异常');
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   const elapsedMs = startTimer();
   const repoRoot = path.resolve(__dirname, '..', '..');
+  const distDir = process.env.MENAV_BROWSER_DIST
+    ? path.resolve(process.env.MENAV_BROWSER_DIST)
+    : path.join(repoRoot, 'dist');
   const messages = [];
   const { server, port } = await startServer({
-    rootDir: path.join(repoRoot, 'dist'),
+    rootDir: distDir,
     host: '127.0.0.1',
     port: 0,
     strictPort: true,
@@ -866,6 +1105,7 @@ async function main() {
     await runSidebarBreakpointContract(page, baseUrl);
     await runStorageFailureContract(browser, baseUrl);
     await runPinyinLazyContract(browser, baseUrl);
+    await runFontsContract(browser, baseUrl, distDir);
     await assertNoConsoleErrors(messages);
 
     log.ok('完成', { ms: elapsedMs(), url: baseUrl });
