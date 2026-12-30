@@ -28,7 +28,11 @@
 
 首次部署需要创建四类资源（D1、Worker、Access、Pages），并配置两个 Worker secret、五个 Pages 环境变量（其中两个 secret）。完整清单见第二节。
 
-安装向导 `npm run backend:setup` 可用 Cloudflare API 创建或复用 D1、Pages 项目、Access 应用及身份/Service Auth 策略，读取 workers.dev 子域并回填 `wrangler.jsonc` 非密配置，再生成 `BUILD_TOKEN` 并双写 Worker secret 与 Pages 环境变量（Service Token 按需轮换）。Worker 尚未部署时向导会先完成资源与配置回填并提示先部署，部署后重新运行即可完成双写。Token 只从环境变量 `CLOUDFLARE_API_TOKEN` 读取或交互隐藏输入，不写入仓库、不打印日志；`--dry-run` 只打印计划，不验证参数、权限或实际资源。正式运行会写入远程资源并可能轮换凭证，不能当作可反复执行的状态检查；首次安装默认按本文 1.2–1.6 的手动顺序执行。用法：`npm run backend:setup -- --account-id <id> --team-domain <https://team.cloudflareaccess.com> --admin-email <邮箱> [--worker-subdomain <subdomain>] [--github-repo <owner/repo>]`。Pages 接 Git 源码前需先在 Cloudflare Dashboard 授权 GitHub App，向导创建的 Git 项目会关闭 Git 触发的生产与预览自动部署；Worker 本体仍由 `npm run backend:deploy` 部署。
+安装向导 `npm run backend:setup` 可用 Cloudflare API 创建或复用 D1、Pages Git 项目、Access 应用及策略，读取 workers.dev 子域并回填 `wrangler.jsonc` 非密配置，再写入 Worker secret 与 Pages 环境变量。向导先完成只读探测（完整分页后才判断资源是否存在；权限不足、限流、超时或分页不完整时停止，不创建资源），再按本地归属记录 `workers/.menav-setup-state.json`（已忽略、不含密文，记录账号、Worker 主机、D1 UUID、Pages 项目、Access 应用与策略 ID、Service Token ID 及凭证哈希）核对或首次认领资源；首次认领必须与本地配置的实际绑定一致，拒绝仅凭通用名称覆盖，冲突时已有资源保持原状。新建 Pages 项目要求 `--github-repo owner/repo` 且已在 Dashboard 授权 GitHub App，向导不会创建 Direct Upload 项目；复用已有项目会比对 source、分支、`npm run build:snapshot`、`dist` 与自动部署开关，不一致时停止并提示使用单独项目。Worker 尚未部署时向导会先回填配置并提示先部署，部署后重新运行即可完成密钥写入。
+
+Token 边界：安装身份只从环境变量 `CLOUDFLARE_API_TOKEN` 读取或交互隐藏输入；Worker 运行时的 `CF_API_TOKEN` 从 `MENAV_RUNTIME_CF_API_TOKEN` 读取或交互输入，两者必须分离。任何 Token 与生成的 `BUILD_TOKEN` 不写入仓库、不打印日志。普通重跑在现有配置有效时直接跳过，不会轮换凭证；只有显式传入 `--rotate` 才轮换，流程为先创建新的 Service Token 并在 Access 策略中与旧 Token 短期并存，切换 Pages 环境变量并核对、写入 Worker secret，再按归属记录中的 ID 收窄策略并退役旧 Token（不按通用名称批量删除）；中断时保留旧可用凭证与归属记录中的非敏感恢复点，再次运行会继续完成。secret 值无法读回，值是否一致需通过一次受控构建（管理员发布后运行 `npm run backend:verify`）验证，`backend:doctor` 只能核实名称齐全。测试与生产配置独立，使用 `--config wrangler.test.jsonc`；不同环境复用同名 Worker、D1 或 Pages 项目会被拒绝。
+
+`--dry-run` 只输出离线说明并标明未经核验，不读取凭证、不发请求，也不验证参数、权限、归属或部署状态。`--check` 是只读预检：核对参数、权限、归属、Worker 部署状态、Pages 绑定、Access 管理员身份与 Service Auth 范围，以及 D1 迁移与空库状态（空库才建议经管理员登录后台导入本地生成的 `workers/.seed.json`），不写入任何资源。正式运行会写入远程资源；首次安装默认按本文 1.2–1.6 的手动顺序执行。用法：`npm run backend:setup -- --account-id <id> --team-domain <https://team.cloudflareaccess.com> --admin-email <邮箱> [--config wrangler.jsonc|wrangler.test.jsonc] [--worker-subdomain <subdomain>] [--github-repo <owner/repo>] [--check | --dry-run | --rotate]`。Pages 接 Git 源码前需先在 Cloudflare Dashboard 授权 GitHub App，向导创建的 Git 项目会关闭 Git 触发的生产与预览自动部署；Worker 本体仍由 `npm run backend:deploy` 部署。
 
 > Worker 默认使用 `workers.dev` 域名。自定义域属于可选的 Cloudflare Dashboard 配置；`wrangler.example.jsonc` 里有注释掉的 `routes` 示例，支持 `custom_domain`、`zone_name` 或 `zone_id`，取消注释并填写后生效，`backend:doctor` 会校验格式。
 
@@ -158,7 +162,7 @@ npx wrangler secret put BUILD_TOKEN
 4. 按上一节设置 `CF_API_TOKEN` 与 `BUILD_TOKEN` 两个 secret。
 5. 执行 `npm run backend:deploy`（先自检再部署）；测试环境使用 `npm run backend:deploy:test`（读取本机 `wrangler.test.jsonc`）。
 
-`npm run backend:init -- --d1-id <database_id>` 可把 `wrangler d1 create` 返回的 id 自动回填到 `wrangler.jsonc`（只替换占位符，不覆盖已有值）。`backend:doctor` 会检查 D1 与必需 vars 是否是占位符：`POLICY_AUD` 缺失只警告，其余必需值缺失报错。测试配置会读取同目录的生产 `wrangler.jsonc`：存在时比较 Worker 名、D1 ID 与 D1 名称；不存在或生产值未填时只警告，说明未做隔离比对。`routes` 支持 `custom_domain`、`zone_name` 或 `zone_id`。设置 `CLOUDFLARE_API_TOKEN` 与账号 ID 时，还会只读检查 D1、Pages 项目（含生产环境变量名是否齐全，只查名不读 secret 值）和 Access 应用（含身份 allow 与 Service Auth 策略）是否存在；`BUILD_TOKEN` 与 Pages `MENAV_BUILD_TOKEN` 的值一致性无法远程核对，doctor 只确认两处都已设置。Token 缺少对应权限或未设置时标注“未检查”，不会打印 secret。
+`npm run backend:init -- --d1-id <database_id>` 可把 `wrangler d1 create` 返回的 id 自动回填到 `wrangler.jsonc`（只替换占位符，不覆盖已有值）。`backend:doctor` 会检查 D1 与必需 vars 是否是占位符：`POLICY_AUD` 缺失只警告，其余必需值缺失报错。测试配置会读取同目录的生产 `wrangler.jsonc`：存在时比较 Worker 名、D1 ID 与 D1 名称；不存在或生产值未填时只警告，说明未做隔离比对。`routes` 支持 `custom_domain`、`zone_name` 或 `zone_id`。设置 `CLOUDFLARE_API_TOKEN` 与账号 ID 时，还会只读检查 D1、Pages 项目（含生产环境变量名是否齐全，只查名不读 secret 值）和 Access 应用（含身份 allow 与 Service Auth 策略）是否存在；`BUILD_TOKEN` 与 Pages `MENAV_BUILD_TOKEN` 的值一致性无法远程核对，doctor 只确认两处都已设置；需通过一次受控构建（管理员发布后运行 `npm run backend:verify`）验证。Token 缺少对应权限或未设置时标注“未检查”，不会打印 secret。
 
 `admin/` 静态资源通过 Wrangler ASSETS 随 Worker 一起部署，包括图标选择器依赖的 Font Awesome 字体与图标清单；`run_worker_first` 保证资源返回前先鉴权。
 
@@ -296,7 +300,7 @@ npm run backend:verify
 npm run backend:verify -- --config wrangler.test.jsonc
 ```
 
-脚本读取 Pages 的 `canonical_deployment`、该部署的 `/menav-build.json`，以及 D1 的 `content_state.published_revision` 和最近发布任务，比较 `revision`、`publicationId` 与部署 ID。需要 `CLOUDFLARE_API_TOKEN`（Pages Read，或复用 `CF_API_TOKEN`）；D1 通过 wrangler 读取（已 `wrangler login`，或 Token 具备 D1 读取权限）。以下情况以非 0 退出：产物 revision 与 `published_revision` 不一致、`publicationId` 缺失或不一致、没有发布任务记录、任务未处于 `published`、Pages 生产部署不是该任务的部署。脚本只报告问题，不改写 D1 或 Pages。对齐方式二选一：用 D1 Time Travel 恢复到与当前 Pages 产物匹配的版本后重新发布；或直接用「强制重建」把当前 D1 内容发布成新的 Pages 产物。
+脚本读取 Pages 的 `canonical_deployment`、该部署的 `/menav-build.json`，以及 D1 的 `content_state.published_revision` 和最近发布任务，比较 `revision`、`publicationId` 与部署 ID。需要 `CLOUDFLARE_API_TOKEN`（Pages Read，或复用 `CF_API_TOKEN`）；D1 通过 wrangler 读取（已 `wrangler login`，或 Token 具备 D1 读取权限）。以下情况以非 0 退出：产物 revision 与 `published_revision` 不一致、`publicationId` 缺失或不一致、没有发布任务记录、任务未处于 `published`、Pages 生产部署不是该任务的部署。脚本只报告问题，不改写 D1 或 Pages；验证失败时保留上次有效发布并输出恢复步骤。对齐方式二选一：用 D1 Time Travel 恢复到与当前 Pages 产物匹配的版本后重新发布；或直接用「强制重建」把当前 D1 内容发布成新的 Pages 产物。
 
 ### 密钥轮换
 
@@ -314,6 +318,8 @@ npx wrangler secret put CF_API_TOKEN
 测试环境通过本地配置设置：`npx wrangler secret put BUILD_TOKEN --config wrangler.test.jsonc --env staging`，`CF_API_TOKEN` 同理。
 
 `wrangler secret bulk` 可用一份 JSON/`.env` 批量更新。切勿把 Token 提交进仓库或写入文档。
+
+也可用安装向导显式轮换本站凭证：`npm run backend:setup -- ... --rotate`（需先有归属记录）。向导会先创建新 Service Token 并与旧 Token 在 Access 策略中短期并存，切换 Pages 环境变量、核对并写入 Worker secret 后再按归属记录中的 ID 收窄策略并退役旧 Token；中途失败保留旧 Token 与归属记录，再次运行会继续完成。普通重跑不会轮换凭证。
 
 ### 故障恢复
 
