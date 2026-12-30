@@ -470,6 +470,36 @@ test('setup github-pages：参数错误返回退出码 2，帮助包含新参数
     assert.equal(help, 0);
     assert.ok(helpOut.text().includes('--wait-timeout'));
     assert.ok(helpOut.text().includes('--enable-pages'));
+    assert.ok(helpOut.text().includes('--page'));
+    assert.ok(helpOut.text().includes('--query'));
+
+    const badPage = await runSetup(
+      ['--target', 'github-pages', '--plan', '--json', '--page', '../x'],
+      {
+        repoRoot: tmp,
+        stdout: createCapture().stream,
+        stderr: createCapture().stream,
+        env: { ...process.env, NO_COLOR: '1' },
+      }
+    );
+    assert.equal(badPage, 2);
+  } finally {
+    removeDir(tmp);
+  }
+});
+
+test('setup github-pages apply：按指定页面与搜索词核验自定义站', async () => {
+  const mock = createGithubPagesMock({ runBehavior: { statuses: ['completed'] } });
+  const { code, result, tmp } = await runGithub(
+    mock,
+    ['--apply', '--page', 'bookmarks', '--query', '示例'],
+    {}
+  );
+  try {
+    assert.equal(code, 0, result && result.error && result.error.message);
+    const searchCheck = result.verification.checks.find((check) => check.name === 'search');
+    assert.equal(searchCheck.status, 'ok');
+    assert.ok(searchCheck.detail.includes('示例书签'));
   } finally {
     removeDir(tmp);
   }

@@ -78,7 +78,7 @@ npm run --silent setup -- --target github-pages --apply --json
 - 等待运行完成并核对分支与提交：`--poll-interval` 控制初始轮询间隔（默认 2000ms，失败退避到最多 10000ms），`--wait-timeout` 控制总等待上限（默认 900000ms）。超时返回退出码 7，按相同参数重跑会续等同一运行，不会重复触发；运行被取消返回失败（退出码 5），不会报上线。
 - 运行成功后确认 `build` 与 `deploy` 作业均成功；缺少 `deploy` 作业（例如 `ENABLE_GITHUB_PAGES=false` 跳过部署或非 `main` 分支）按失败处理，不报成上线。部署地址优先取本次 `deploy` 作业输出，缺失时回退 Pages API 的 `html_url`。
 - 站点核验复用 `verify`：检查首页、运行时配置、页面直达、搜索索引与内容版本、搜索词、子路径资源、主题字体、公开版本清单 `menav-build.json`（`buildId`、`version`、`commit`、`indexVersion`，不含账号、路径或私有内容）与来源提交。工作流在 `main` 上由书签导入追加的新提交，按 compare API 确认只由 `github-actions[bot]` 追加；否则按过期产物判为验证失败（退出码 6），遇到旧缓存会限时复核。
-- 本地无需 `npm ci`；浏览器验收需要本机 Playwright，缺失时结果为 `partial`（部分验收，退出码 0）。`--json` 时 stdout 只有一个 JSON 对象，日志与诊断走已脱敏的 stderr。
+- 本地无需 `npm ci`；浏览器验收需要本机 Playwright，缺失时结果为 `partial`（部分验收，退出码 0）。`--page` 与 `--query` 可指定核验的页面 ID 与搜索词（默认 `bookmarks` 与 `zhihu`，自定义站按实际内容调整）。`--json` 时 stdout 只有一个 JSON 对象，日志与诊断走已脱敏的 stderr。
 - 退出码：0 完成（含 `partial`），2 参数或配置错误，3 未登录或权限不足，4 目标冲突、错误分支或禁用部署，5 执行失败，6 验证失败（含过期产物），7 超时或中断待核实。失败或超时后用相同参数重跑即可恢复：已有 Pages/工作流配置会跳过，同一操作标识的运行会沿用，不重复创建或触发。
 
 **手动操作**（未授权自动执行或平台界面受限时）：

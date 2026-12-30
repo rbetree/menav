@@ -461,7 +461,10 @@ function discoverGithubPages(ctx, runGh) {
   });
 
   // 探测 3：目标分支
-  const branchResult = gh(['api', `repos/${targetOwner}/${targetRepo}/branches/${branch}`]);
+  const branchResult = gh([
+    'api',
+    `repos/${targetOwner}/${targetRepo}/branches/${encodeURIComponent(branch)}`,
+  ]);
   if (branchResult.status !== 0) {
     const info = ghBlocker(branchResult, `读取分支 ${branch}`);
     if (info.code === 'target_not_found') {
@@ -1646,8 +1649,8 @@ async function applyGithubPages(ctx, discovery, deps) {
   const expectedVersion = readRepoPackageVersion(ctx.repoRoot);
   const verifyConfig = {
     url: deployUrl,
-    page: deps.verifyPage || 'bookmarks',
-    query: deps.verifyQuery || 'zhihu',
+    page: ctx.config.page || deps.verifyPage || 'bookmarks',
+    query: ctx.config.query || deps.verifyQuery || 'zhihu',
     expectVersion: expectedVersion,
     expectIndexVersion: null,
     expectCommit: null,

@@ -70,6 +70,8 @@ const SETUP_OPTIONS = {
   '--wait-timeout': { key: 'waitTimeout', type: 'value' },
   '--poll-interval': { key: 'pollInterval', type: 'value' },
   '--enable-pages': { key: 'enablePages', type: 'boolean' },
+  '--page': { key: 'page', type: 'value' },
+  '--query': { key: 'query', type: 'value' },
   '--help': { key: 'help', type: 'boolean' },
 };
 
@@ -104,11 +106,16 @@ function parseSetupArgs(argv) {
   }
   if (
     target === 'local' &&
-    (values.waitTimeout !== undefined || values.pollInterval !== undefined || values.enablePages)
+    (values.waitTimeout !== undefined ||
+      values.pollInterval !== undefined ||
+      values.enablePages ||
+      values.page !== undefined ||
+      values.query !== undefined)
   ) {
     return {
       ok: false,
-      error: '--wait-timeout、--poll-interval 与 --enable-pages 仅适用于 github-pages 目标',
+      error:
+        '--wait-timeout、--poll-interval、--enable-pages、--page 与 --query 仅适用于 github-pages 目标',
     };
   }
 
@@ -158,6 +165,20 @@ function parseSetupArgs(argv) {
     branch = values.branch;
   }
 
+  let page = null;
+  if (values.page !== undefined) {
+    page = String(values.page).trim();
+    if (!page) return { ok: false, error: '--page 不能为空' };
+    if (!/^[A-Za-z0-9_-]+$/.test(page))
+      return { ok: false, error: '--page 只能包含字母、数字、下划线与连字符' };
+  }
+
+  let query = null;
+  if (values.query !== undefined) {
+    query = String(values.query).trim();
+    if (!query) return { ok: false, error: '--query 不能为空' };
+  }
+
   return {
     ok: true,
     config: {
@@ -168,6 +189,8 @@ function parseSetupArgs(argv) {
       port,
       repo,
       branch,
+      page,
+      query,
       timeoutMs,
       waitTimeoutMs,
       pollIntervalMs,
@@ -196,6 +219,8 @@ function setupHelpText() {
     '  --wait-timeout <毫秒>  等待工作流运行的总上限，默认 900000',
     '  --poll-interval <毫秒> 轮询初始间隔，失败退避到最多 10000，默认 2000',
     '  --enable-pages         当 ENABLE_GITHUB_PAGES=false 时将其设为 true 再部署',
+    '  --page <页面ID>        apply 核验的直达页面，默认 bookmarks',
+    '  --query <搜索词>       apply 核验的搜索词，默认 zhihu',
     '',
     '退出码: 0 完成，2 参数或配置错误，3 等待身份或授权，4 目标冲突，5 执行失败，',
     '        6 验证失败，7 超时或中断待核实',
