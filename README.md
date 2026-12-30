@@ -9,6 +9,11 @@
   </p>
 </div>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/menav-dark.jpg">
+  <img src="docs/images/menav-light.jpg" alt="MeNav 桌面首页与手机搜索结果，展示明暗主题、常用网站和书签分类" width="100%">
+</picture>
+
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/rbetree/menav)](https://github.com/rbetree/menav/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/rbetree/menav)](https://github.com/rbetree/menav/network/members)
@@ -19,11 +24,6 @@ MeNav 基于 Astro、原生 JavaScript 与 YAML 构建，默认生成单页静�
 如果觉得项目有用，欢迎 Star/Fork 支持，谢谢！
 
 > 本仓库同时作为**模板与示例站**（示例内容位于 `config/_default/`）。个人使用请 Fork 或新建独立仓库，配置放在 `config/user/`。
-
-<p align="center">
-  <img src="assets/preview_light.png" alt="明亮主题预览" width="48%">
-  <img src="assets/preview_dark.png" alt="暗黑主题预览" width="48%">
-</p>
 
 ## 核心特性
 
