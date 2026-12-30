@@ -14,8 +14,7 @@ menav/
 ├── admin/        # 动态后端管理台静态资源
 ├── test/         # 单元与浏览器契约测试
 ├── docker/       # Docker 部署文件
-├── licenses/     # 第三方组件许可证说明
-├── docs/         # 文档中心
+├── docs/         # 文档中心（含 CHANGELOG.md 与 licenses/ 许可证说明）
 ├── dist/         # 静态站构建产物
 └── dist-node/    # Node 库构建产物
 ```
@@ -130,7 +129,7 @@ npm run poster -- --write # 核对后写入 docs/images/
 
 1. 界面视觉相关 PR 运行 `npm run poster`，把 `poster-out/` 中的 JPG 与现有 `docs/images/` 对照，按需贴图说明差异。
 2. 发布前核对是否需要换图；确认后运行 `npm run poster -- --write` 写入 `docs/images/`，连同 README 一起提交。
-3. 时间、图标或示例数据变化不会触发 CI 改图；图标来源固定在 `assets/poster/logos/`（`@iconify-json/logos@1.2.21`，见 `licenses/iconify-logos.NOTICE.md`），页面布局与字号沿用当前构建。
+3. 时间、图标或示例数据变化不会触发 CI 改图；图标来源固定在 `assets/poster/logos/`（`@iconify-json/logos@1.2.21`，见 `docs/licenses/iconify-logos.NOTICE.md`），页面布局与字号沿用当前构建。
 
 `assets/preview_dark.png` 与 `assets/preview_light.png` 仍保留，`og:image` 默认仍指向 `assets/preview_dark.png`。
 
