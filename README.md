@@ -136,6 +136,7 @@ npm run check:browser    # 真实浏览器契约测试（需先安装 Playwright
 - **[书签导入指南](docs/bookmarks.md)**：浏览器书签 HTML 导出、导入命令、确定性输出与 MarksVault 扩展集成
 - **[动态后端运维手册](docs/backend.md)**：Worker + D1 + Access + Pages 的数据契约、版本发布、回滚与故障排查
 - **[开发与架构说明](docs/development.md)**：Astro 单页架构、构建流程、运行时契约、CSS 模块化与测试命令
+- **[个人仓库同步演练](docs/sync-rehearsal.md)**：保护范围、升级演练、冲突停止、验证与回退流程
 - **[路线图](docs/roadmap.md)** 与 **[更新记录](CHANGELOG.md)**
 - **[历史迁移说明](docs/migrations/2025-12-27.md)**、**[2026-01-02 迁移说明](docs/migrations/2026-01-02.md)**：破坏性变更与配置迁移要点
 
