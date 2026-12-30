@@ -36,6 +36,7 @@ export type MenavRuntimeConfig = {
   version: string;
   timestamp: string;
   icons?: unknown;
+  searchIndexUrl: string;
   data: {
     homePageId: string | null;
     pageRegistry: PageRegistryItem[];

@@ -113,6 +113,7 @@ test('SiteModel：hidden 页面可访问但不出现在侧边栏导航', () => {
   );
   assert.equal(model.meta.version, '9.9.9');
   assert.equal(model.runtimeConfig.timestamp, '2026-01-01T00:00:00.000Z');
+  assert.equal(model.runtimeConfig.searchIndexUrl, './search-index.json');
 });
 
 test('SiteModel：search-results 只由模型层合成', () => {

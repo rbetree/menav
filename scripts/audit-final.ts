@@ -121,7 +121,12 @@ function assertIncludes(text: string, token: string, message: string): void {
 }
 
 function ensureBuildArtifacts() {
-  const required = ['dist/index.html', 'dist/script.js', 'dist/search-index.json'];
+  const required = [
+    'dist/index.html',
+    'dist/script.js',
+    'dist/search-index.json',
+    'dist/build-record.json',
+  ];
   const missing = required.filter((file) => !exists(file));
   if (missing.length === 0) return;
 
@@ -307,14 +312,29 @@ function auditStaticAssetVersioning() {
   assertIncludes(indexHtml, './assets/style.css?v=', '入口 HTML 缺少样式表内容 hash');
   assertIncludes(indexHtml, './pinyin-match.js?v=', '入口 HTML 缺少拼音脚本内容 hash');
   assertIncludes(indexHtml, './script.js?v=', '入口 HTML 缺少运行时脚本内容 hash');
+  assertIncludes(
+    indexHtml,
+    '"searchIndexUrl":"./search-index.json?v=',
+    '入口 HTML 缺少搜索索引内容 hash'
+  );
 
   const runtimeBundle = read('dist/script.js');
-  assertIncludes(runtimeBundle, 'search-index.json?v=', '运行时脚本缺少搜索索引内容 hash');
+  assertIncludes(runtimeBundle, 'search-index.json', '运行时脚本缺少默认搜索索引文件名');
+  assertIncludes(runtimeBundle, 'searchIndexUrl', '运行时脚本应读取页面配置的索引地址');
+  if (runtimeBundle.includes('search-index.json?v=')) fail('运行时脚本不应内嵌搜索索引版本');
+}
+
+function auditBuildRecord() {
+  const buildRecord = readJson<{ builtAt?: unknown }>('dist/build-record.json');
+  if (typeof buildRecord.builtAt !== 'string' || Number.isNaN(Date.parse(buildRecord.builtAt))) {
+    fail('构建记录缺少有效的 builtAt', JSON.stringify(buildRecord));
+  }
 }
 
 function auditPublicArtifacts() {
   ensureBuildArtifacts();
   auditStaticAssetVersioning();
+  auditBuildRecord();
 
   const runtimeBundle = read('dist/script.js');
   if (runtimeBundle.includes('module.exports')) fail('浏览器 bundle 不应包含裸 module.exports');
@@ -326,6 +346,8 @@ function auditPublicArtifacts() {
   const searchIndex = readJson<SearchIndex>('dist/search-index.json');
   if (searchIndex.schemaVersion !== 1)
     fail('搜索索引 schemaVersion 异常', String(searchIndex.schemaVersion));
+  if (Object.prototype.hasOwnProperty.call(searchIndex, 'generatedAt'))
+    fail('搜索索引文件不应包含构建时间 generatedAt');
   if (!Array.isArray(searchIndex.items) || searchIndex.items.length === 0)
     fail('搜索索引 items 为空');
   const invalidSearchItem = searchIndex.items.find((item) => {
@@ -432,6 +454,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  auditBuildRecord,
   auditDependencyDirection,
   auditDocs,
   auditLegacyBoundaries,

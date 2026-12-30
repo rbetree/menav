@@ -1,15 +1,30 @@
 import type { RuntimeSearchIndexItem, RuntimeState } from '../../types';
 import type { SearchIndexPayload } from '../../../types/search';
+import { DEFAULT_SEARCH_INDEX_URL } from '../../../shared/search-index.ts';
 
 const { normalizeIndexItem } = require('./index-item.ts') as {
   normalizeIndexItem: (raw: unknown) => RuntimeSearchIndexItem | null;
 };
+const { getRuntimeConfig } =
+  require('../../runtime-config.ts') as typeof import('../../runtime-config');
 
 const SEARCH_INDEX_SCHEMA_VERSION = 1;
-const SEARCH_INDEX_URL = './search-index.json';
+const SEARCH_INDEX_URL = DEFAULT_SEARCH_INDEX_URL;
 
 // 同一状态共用进行中的请求，避免重复聚焦或连续输入触发多次下载
 const inFlightLoads = new WeakMap<RuntimeState, Promise<void>>();
+
+// 页面配置可注入带版本查询串的地址；配置缺失或无效时回退到默认相对路径
+function resolveSearchIndexUrl(): string {
+  try {
+    const config = getRuntimeConfig();
+    const configured =
+      config && typeof config.searchIndexUrl === 'string' ? config.searchIndexUrl.trim() : '';
+    return configured || SEARCH_INDEX_URL;
+  } catch {
+    return SEARCH_INDEX_URL;
+  }
+}
 
 function loadBuildSearchIndex(state: RuntimeState): Promise<void> {
   if (!state.searchIndex) {
@@ -31,7 +46,7 @@ function loadBuildSearchIndex(state: RuntimeState): Promise<void> {
 
   void (async () => {
     try {
-      const response = await fetch(SEARCH_INDEX_URL, { cache: 'default' });
+      const response = await fetch(resolveSearchIndexUrl(), { cache: 'default' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
       const payload = (await response.json()) as SearchIndexPayload;
@@ -71,4 +86,5 @@ module.exports = {
   SEARCH_INDEX_SCHEMA_VERSION,
   SEARCH_INDEX_URL,
   loadBuildSearchIndex,
+  resolveSearchIndexUrl,
 };

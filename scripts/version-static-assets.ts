@@ -3,11 +3,19 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 import { createLogger, isVerbose, startTimer } from '../src/lib/logging/logger.ts';
+import {
+  computeSearchIndexContentVersion,
+  type SearchIndexContent,
+} from '../src/lib/search-index/index.ts';
+import { DEFAULT_SEARCH_INDEX_URL, SEARCH_INDEX_FILE_NAME } from '../src/shared/search-index.ts';
 
 const log = createLogger('version-assets');
 
 const HASH_LENGTH = 10;
-const SEARCH_INDEX_REFERENCE = './search-index.json';
+const SEARCH_INDEX_REFERENCE = DEFAULT_SEARCH_INDEX_URL;
+const SEARCH_INDEX_CONFIG_KEY = 'searchIndexUrl';
+const SEARCH_INDEX_CONFIG_REFERENCE = `"${SEARCH_INDEX_CONFIG_KEY}":"${DEFAULT_SEARCH_INDEX_URL}`;
+const BUILD_RECORD_FILE = 'build-record.json';
 
 type StaticAssetVersions = {
   searchIndex: string;
@@ -55,8 +63,32 @@ function assertFileExists(filePath: string, distDir: string): void {
   }
 }
 
+function computeSearchIndexVersion(searchIndexPath: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(searchIndexPath, 'utf8'));
+  } catch (error) {
+    throw new Error(`无法解析搜索索引：${getErrorMessage(error)}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('搜索索引内容无效');
+  }
+  const record = parsed as Record<string, unknown>;
+  if (typeof record.schemaVersion !== 'number' || !Array.isArray(record.items)) {
+    throw new Error('搜索索引缺少 schemaVersion 或 items');
+  }
+  return computeSearchIndexContentVersion({
+    schemaVersion: record.schemaVersion,
+    items: record.items as SearchIndexContent['items'],
+  });
+}
+
+function writeBuildRecord(distDir: string, builtAt = new Date().toISOString()): void {
+  fs.writeFileSync(path.join(distDir, BUILD_RECORD_FILE), JSON.stringify({ builtAt }) + '\n');
+}
+
 function versionStaticAssets(distDir: string): StaticAssetVersions {
-  const searchIndexPath = path.join(distDir, 'search-index.json');
+  const searchIndexPath = path.join(distDir, SEARCH_INDEX_FILE_NAME);
   const runtimePath = path.join(distDir, 'script.js');
   const stylePath = path.join(distDir, 'assets', 'style.css');
   const pinyinPath = path.join(distDir, 'pinyin-match.js');
@@ -65,15 +97,8 @@ function versionStaticAssets(distDir: string): StaticAssetVersions {
     assertFileExists(filePath, distDir)
   );
 
-  const searchIndex = hashFile(searchIndexPath);
-  const runtimeSource = fs.readFileSync(runtimePath, 'utf8');
-  const versionedRuntime = versionReference(runtimeSource, SEARCH_INDEX_REFERENCE, searchIndex);
-  if (versionedRuntime.replaced === 0) {
-    throw new Error('dist/script.js 中未找到搜索索引引用 ./search-index.json，无法版本化');
-  }
-  fs.writeFileSync(runtimePath, versionedRuntime.content);
-
-  // script.js 注入索引版本后内容已变化，runtime hash 必须在写入后重新计算
+  // 索引版本只由内容字段计算，构建时间变化不触发缓存失效
+  const searchIndex = computeSearchIndexVersion(searchIndexPath);
   const runtime = hashFile(runtimePath);
   const style = hashFile(stylePath);
   const pinyin = hashFile(pinyinPath);
@@ -91,6 +116,7 @@ function versionStaticAssets(distDir: string): StaticAssetVersions {
   ];
 
   let replacedReferences = 0;
+  let searchIndexReplacements = 0;
   htmlFiles.forEach((htmlPath) => {
     let html = fs.readFileSync(htmlPath, 'utf8');
     let fileReplacements = 0;
@@ -101,11 +127,20 @@ function versionStaticAssets(distDir: string): StaticAssetVersions {
       fileReplacements += result.replaced;
     });
 
+    // 只替换页面配置中的索引键，避免误改用户内容里的同名相对路径
+    const indexResult = versionReference(html, SEARCH_INDEX_CONFIG_REFERENCE, searchIndex);
+    html = indexResult.content;
+    fileReplacements += indexResult.replaced;
+    searchIndexReplacements += indexResult.replaced;
+
     if (fileReplacements === 0) return;
     fs.writeFileSync(htmlPath, html);
     replacedReferences += fileReplacements;
   });
 
+  if (searchIndexReplacements === 0) {
+    throw new Error(`dist HTML 中未找到页面配置搜索索引引用 ${SEARCH_INDEX_REFERENCE}，无法版本化`);
+  }
   if (replacedReferences === 0) {
     throw new Error('dist HTML 中未找到需要版本化的静态资源引用');
   }
@@ -116,7 +151,10 @@ function versionStaticAssets(distDir: string): StaticAssetVersions {
 function main() {
   const elapsedMs = startTimer();
   const repoRoot = path.resolve(__dirname, '..');
-  const versions = versionStaticAssets(path.join(repoRoot, 'dist'));
+  const distDir = path.join(repoRoot, 'dist');
+  const versions = versionStaticAssets(distDir);
+  // 最新构建时间写入独立记录，不随缓存的搜索索引复用
+  writeBuildRecord(distDir);
 
   log.ok('完成', { ms: elapsedMs(), ...versions });
 }
@@ -133,6 +171,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  BUILD_RECORD_FILE,
   hashFile,
   versionStaticAssets,
+  writeBuildRecord,
 };
