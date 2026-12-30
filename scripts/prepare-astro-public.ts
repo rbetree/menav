@@ -10,6 +10,7 @@ import {
   prepareFontAwesomeAssets,
   prepareIconAssets,
   preparePinyinMatchScript,
+  prepareWenkaiFontAssets,
   type ConfigLike,
 } from './lib/public-assets.ts';
 import { writeSearchIndexAsset } from './lib/search-index-assets.ts';
@@ -24,6 +25,7 @@ function main() {
   ensureDir('public');
   prepareCssAssets(log, verbose);
   prepareFontAwesomeAssets(log);
+  prepareWenkaiFontAssets(config, log);
   preparePinyinMatchScript(log, verbose);
   writeSearchIndexAsset(config);
   prepareIconAssets(config, log);

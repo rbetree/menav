@@ -10,6 +10,7 @@ const { createSeed } = require('../scripts/lib/seed.ts');
 const { configFromSnapshot } = require('../src/lib/config/snapshot.ts');
 const { ensureConfigDefaults } = require('../src/lib/config/normalizer.ts');
 const { createRenderContext } = require('../src/lib/view-data/render-context.ts');
+const { generateFontLinks } = require('../src/lib/html/fonts.ts');
 
 test('JSON 快照在没有 YAML 和 Markdown 文件时渲染正文与隐藏页面', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'menav-snapshot-'));
@@ -101,6 +102,11 @@ test('现有默认配置经种子和快照往返后卡片、导航和正文等�
   );
   snapshotConfig.homePageId = config.homePageId;
   snapshotConfig.renderContext = createRenderContext(snapshotConfig);
+  assert.equal(snapshotConfig.fonts.source, 'css');
+  assert.equal(snapshotConfig.fonts.cssUrl, './assets/fonts/wenkai/style.css');
+  assert.equal(snapshotConfig.fonts.family, 'LXGW WenKai, system-ui, sans-serif');
+  assert.equal(snapshotConfig.fonts.preload, false);
+  assert.match(generateFontLinks(snapshotConfig), /\.\/assets\/fonts\/wenkai\/style\.css/);
   const original = buildSiteModel({ config, externalData: collectSiteExternalData(config) });
   const restored = buildSiteModel({
     config: snapshotConfig,
@@ -252,6 +258,21 @@ test('构建刷新按来源合并文章，失败来源保留 D1 数据且忽略�
     }
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('旧快照缺少 fonts 时保持系统字体兜底，不混入默认文楷设置', () => {
+  const raw = configFromSnapshot({
+    schemaVersion: 1,
+    revision: 1,
+    updatedAt: '2026-09-08T00:00:00.000Z',
+    settings: { site: JSON.stringify({ title: '旧站' }) },
+    pages: [{ id: 'home', label: '首页', categories: [] }],
+  });
+  assert.deepEqual(raw.fonts, {});
+  const config = ensureConfigDefaults(raw);
+  assert.equal(config.fonts.source, 'system');
+  assert.equal(config.fonts.cssUrl, undefined);
+  assert.equal(generateFontLinks(config), '');
 });
 
 test('混合分类和站点字段按 D1 顺序渲染，关闭折叠的选择被保留', () => {

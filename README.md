@@ -142,7 +142,7 @@ npm run check:browser    # 真实浏览器契约测试（需先安装 Playwright
 ## 隐私说明
 
 - **站点图标（favicon）**：是否请求第三方图标服务取决于 `icons.mode` 与站点级配置。`favicon` 模式会向第三方 favicon 服务请求图标，请求中包含你收藏站点的 URL，服务商可能据此得知你收藏了哪些站点；`faviconUrl` 指向远程图片时会直接请求该地址，指向本地 `assets/` 图片则不发起该请求。将图标模式改为 `manual` 会使用手动指定的 Font Awesome 图标、不再请求 favicon 服务，但页面仍可能因下方字体或样式资源而访问第三方。
-- **字体**：`fonts.source` 为 `system` 时只使用系统字体；为 `css` 时会请求 `fonts.cssUrl` 指向的第三方字体 CSS；为 `google` 时会请求 Google Fonts。是否发起字体请求以实际使用的 `site.yml` 配置为准。
+- **字体**：新站默认使用随仓库构建的霞鹜文楷（`fonts.cssUrl: ./assets/fonts/wenkai/style.css`），字体资源从站点自身加载，不请求外部字体域；`fonts.source` 为 `system` 时只使用系统字体；为 `css` 时请求 `fonts.cssUrl` 指向的地址；为 `google` 时请求 Google Fonts。是否发起字体请求以实际使用的 `site.yml` 配置为准。
 - **样式与图标资源**：以构建产物 `dist/` 中的实际引用为准；使用第三方 CDN 的版本或配置会由浏览器请求对应 CDN，本地托管时不产生该请求。
 - **RSS / GitHub 同步**：启用文章 RSS、GitHub 仓库统计与贡献热力图同步时，`npm run sync`、`npm run dev` 与 GitHub Pages 部署工作流会访问对应 RSS 源与 GitHub，请求来自你的构建环境（本机或 CI），不经过 MeNav 作者的服务器；`npm run build` 与 `npm run dev:offline` 默认离线，不刷新这些数据。
 - **形态二数据**：动态后台的导航数据保存在你自己的 Cloudflare D1 中，公开站为静态快照；管理台受 Cloudflare Access 保护。

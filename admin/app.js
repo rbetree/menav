@@ -1788,7 +1788,8 @@ async function openSiteConfig() {
           { value: 'css', label: '自定义 CSS' },
           { value: 'google', label: 'Google Fonts' },
         ],
-        fonts.source || 'system'
+        fonts.source || 'system',
+        '未配置时按系统字体显示；新站默认使用内置霞鹜文楷'
       ) +
         textField('sc-fonts-family', '字体族', fonts.family, '例如：Inter') +
         textField('sc-fonts-weight', '字重', fonts.weight, '例如：400') +
@@ -1797,7 +1798,7 @@ async function openSiteConfig() {
           '字体 CSS 地址',
           fonts.cssUrl,
           'https://…',
-          '来源为 CSS 时使用',
+          '来源为 CSS 时使用；内置霞鹜文楷为 ./assets/fonts/wenkai/style.css',
           true
         ) +
         switchField('sc-fonts-preload', '预加载字体 CSS（非阻塞）', fonts.preload === true, true),

@@ -133,6 +133,33 @@ test('空 patch 与同值保存不递增 revision，空 patch 仍校验 If-Match
   assert.notEqual(changed.headers.get('etag'), etag);
 });
 
+test('站点配置保留内置文楷字体设置，旧站点不混入默认字体值', async (t) => {
+  const app = await createBackend();
+  t.after(() => app.dispose());
+  const fonts = {
+    source: 'css',
+    cssUrl: './assets/fonts/wenkai/style.css',
+    family: 'LXGW WenKai, system-ui, sans-serif',
+    weight: 'normal',
+    preload: false,
+  };
+  await seedSite(app, { title: '文楷站', fonts });
+  const saved = await app.request('PUT', '/api/settings/site', {
+    title: '文楷站',
+    fonts: { ...fonts },
+  });
+  assert.equal(saved.status, 200);
+  let site = JSON.parse((await app.request('GET', '/api/settings')).data.site);
+  assert.deepEqual(site.fonts, fonts);
+
+  await seedSite(app, { title: '旧站' });
+  const legacy = await app.request('PUT', '/api/settings/site', { title: '旧站2' });
+  assert.equal(legacy.status, 200);
+  site = JSON.parse((await app.request('GET', '/api/settings')).data.site);
+  assert.equal(site.title, '旧站2');
+  assert.equal(site.fonts, undefined);
+});
+
 test('分类与站点 metadata 可经 PUT 更新', async (t) => {
   const app = await createBackend();
   t.after(() => app.dispose());
