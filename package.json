@@ -86,6 +86,8 @@
   },
   "overrides": {
     "brace-expansion": "1.1.21",
+    "css-select": "7.0.0",
+    "css-what": "8.1.0",
     "esbuild": "$esbuild",
     "fast-uri": "3.1.9",
     "linkify-it": "5.0.2",
