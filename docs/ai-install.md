@@ -79,8 +79,8 @@ npm run setup -- --target local
 ## Cloudflare 在线后台
 
 1. 阅读 [backend.md](backend.md)。检查 GitHub App 仓库权限、Zero Trust、`workers.dev` 子域与所需资源权限；优先使用现有 Cloudflare MCP、API 或 Wrangler 授权，缺少交互授权时指出需要用户完成的步骤。
-2. 在干净副本安装根目录与 `workers/` 依赖，运行 `npm run backend:init`。`npm run backend:setup -- --dry-run` 只列出步骤，不验证参数、权限或实际资源；正式运行会写入远程资源、更新策略并可能轮换凭证，不能当作可反复执行的状态检查。首次安装默认按 backend.md 的手动顺序执行。
-3. 后台必须使用连接正确仓库的 **Pages Git 项目**（Build Command `npm run build:snapshot`，Output Directory `dist`）并关闭 Git 自动部署；不要用 Direct Upload 项目代替。Worker 运行时的 `CF_API_TOKEN` 单独配置，仅授予目标账号 Pages 权限。
+2. 在干净副本安装根目录与 `workers/` 依赖，运行 `npm run backend:init`。`npm run backend:setup -- --dry-run` 只输出离线说明并标明未经核验；`npm run backend:setup -- --check` 只读核对参数、权限、归属、部署状态与首发条件；正式运行会写入远程资源、更新策略，普通重跑不轮换凭证，只有显式 `--rotate` 才轮换。首次安装默认按 backend.md 的手动顺序执行。
+3. 后台必须使用连接正确仓库的 **Pages Git 项目**（Build Command `npm run build:snapshot`，Output Directory `dist`）并关闭 Git 自动部署；不要用 Direct Upload 项目代替。Worker 运行时的 `CF_API_TOKEN` 单独配置，仅授予目标账号 Pages 权限；安装向导使用的 `CLOUDFLARE_API_TOKEN` 与运行时 `CF_API_TOKEN` 必须分离。
 4. 不把真实 D1 ID、Access AUD、`workers/wrangler*.jsonc` 的个人配置或 `.dev.vars` 提交到仓库。仅本地开发使用 `npm run backend:init -- --with-local` 与 `npm run backend:dev:local`；生产禁止启用 `ALLOW_INSECURE_DEV`。
 5. 运行 `npm run backend:doctor`。缺少 `POLICY_AUD` 时后台不可用，创建 Access 应用后补齐并重新部署。首次发布由授权管理员登录管理台确认种子内容并点击「立即发布」；Service Token 不能代替管理员身份。发布或回滚后运行 `npm run backend:verify` 核对实际版本。
 

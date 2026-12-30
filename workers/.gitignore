@@ -9,3 +9,4 @@ dist/
 wrangler.jsonc
 wrangler.local.jsonc
 wrangler.test.jsonc
+.menav-setup-state.json

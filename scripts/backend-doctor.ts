@@ -348,7 +348,7 @@ function checkPagesEnvVars(add: (level: DoctorLevel, message: string) => void, r
     add('ok', 'Pages 生产环境变量齐全（5 项，含 MENAV_BUILD_TOKEN）');
     add(
       'info',
-      'BUILD_TOKEN 与 Pages MENAV_BUILD_TOKEN 的值一致性无法远程核对，请确认两处填写相同'
+      'BUILD_TOKEN 与 Pages MENAV_BUILD_TOKEN 的值一致性无法远程核对，doctor 只能核实名称齐全；需通过一次受控构建（管理员发布后运行 npm run backend:verify）验证'
     );
   } else {
     add('warn', `Pages 生产环境变量缺失：${missing.join('、')}`);
