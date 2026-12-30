@@ -197,3 +197,114 @@ test('Phase 12：buildSearchIndex 只接受 SiteModel，不保留 PageEntry[] �
   assert.equal(content.includes('RenderContext'), false);
   assert.equal(content.includes('collectSearchSourcesForPage'), false);
 });
+
+const {
+  computeSearchIndexContentVersion,
+  serializeSearchIndexContent,
+} = require('../src/lib/search-index/index.ts');
+
+function makeContent(overrides = {}) {
+  return {
+    schemaVersion: 1,
+    items: [
+      {
+        pageId: 'common',
+        title: '文档工具',
+        description: '中文描述',
+        url: 'https://example.com/a',
+        icon: 'fas fa-link',
+        type: 'site',
+        categoryPath: ['工具', '开发'],
+        searchText: '文档工具 中文描述',
+      },
+      {
+        pageId: 'common',
+        title: 'Docs',
+        description: 'English description',
+        url: 'https://example.com/b',
+        icon: 'fas fa-link',
+        type: 'site',
+        searchText: 'docs english description',
+      },
+    ],
+    ...overrides,
+  };
+}
+
+test('T10：搜索索引内容版本只由 schema 与消费字段决定，构建时间不参与', () => {
+  const content = makeContent();
+  const payloadA = { ...content, generatedAt: '2026-01-01T00:00:00.000Z' };
+  const payloadB = { ...content, generatedAt: '2026-12-31T23:59:59.000Z' };
+
+  assert.equal(
+    computeSearchIndexContentVersion(payloadA),
+    computeSearchIndexContentVersion(payloadB)
+  );
+  const serialized = serializeSearchIndexContent(payloadA);
+  assert.equal(serialized.includes('generatedAt'), false);
+  assert.equal(serialized.includes('2026-01-01T00:00:00.000Z'), false);
+});
+
+test('T10：搜索索引内容版本保留数组顺序，忽略未消费字段', () => {
+  const content = makeContent();
+  const baseVersion = computeSearchIndexContentVersion(content);
+
+  const reorderedFieldsItem = {
+    searchText: content.items[0].searchText,
+    type: content.items[0].type,
+    icon: content.items[0].icon,
+    url: content.items[0].url,
+    description: content.items[0].description,
+    title: content.items[0].title,
+    pageId: content.items[0].pageId,
+    categoryPath: content.items[0].categoryPath,
+  };
+  assert.equal(
+    computeSearchIndexContentVersion(
+      makeContent({ items: [reorderedFieldsItem, content.items[1]] })
+    ),
+    baseVersion,
+    '同一字段集合的键顺序不应影响版本'
+  );
+  assert.equal(
+    computeSearchIndexContentVersion(
+      makeContent({
+        items: [{ ...content.items[0], futureUnusedField: 'x' }, content.items[1]],
+      })
+    ),
+    baseVersion,
+    '未消费字段不应触发缓存刷新'
+  );
+  assert.notEqual(
+    computeSearchIndexContentVersion(
+      makeContent({
+        items: [{ ...content.items[0], categoryPath: ['开发', '工具'] }, content.items[1]],
+      })
+    ),
+    baseVersion,
+    '数组顺序变化应刷新版本'
+  );
+  assert.notEqual(
+    computeSearchIndexContentVersion(makeContent({ items: [content.items[1], content.items[0]] })),
+    baseVersion,
+    '条目顺序变化应刷新版本'
+  );
+});
+
+test('T10：标题、消费字段或 schema 变化会刷新内容版本', () => {
+  const content = makeContent();
+  const baseVersion = computeSearchIndexContentVersion(content);
+
+  const titleChanged = makeContent({
+    items: [{ ...content.items[0], title: '文档工具 2' }, content.items[1]],
+  });
+  assert.notEqual(computeSearchIndexContentVersion(titleChanged), baseVersion);
+
+  const fieldAdded = makeContent({
+    items: [{ ...content.items[0], language: 'TypeScript' }, content.items[1]],
+  });
+  assert.notEqual(computeSearchIndexContentVersion(fieldAdded), baseVersion);
+
+  const schemaChanged = makeContent({ schemaVersion: 2 });
+  assert.notEqual(computeSearchIndexContentVersion(schemaChanged), baseVersion);
+});

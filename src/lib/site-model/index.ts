@@ -9,6 +9,7 @@ import type {
   SiteModelMeta,
 } from '../../types/model';
 import type { SiteItem } from '../../types/site';
+import { DEFAULT_SEARCH_INDEX_URL } from '../../shared/search-index.ts';
 import { applyRepoMetaToCategories } from '../cache/projects.ts';
 import { getSubmenuForNavItem, resolveTemplateNameForPage } from '../config/page-template.ts';
 import { makeJsonSafeForHtmlScript } from '../config/runtime-config.ts';
@@ -258,6 +259,7 @@ function buildRuntimeConfig(
     version: meta.version,
     timestamp: meta.generatedAt.toISOString(),
     icons: config.icons,
+    searchIndexUrl: DEFAULT_SEARCH_INDEX_URL,
     data: {
       homePageId: config.homePageId || null,
       pageRegistry,

@@ -288,3 +288,63 @@ test('搜索索引加载器：缓存损坏或无条目时按失败处理', async
     );
   });
 });
+
+async function withMockDocument(textContent, fn) {
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    querySelector: (selector) =>
+      selector.includes('menav-runtime-config') ? { textContent } : null,
+  };
+  try {
+    return await fn();
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+}
+
+test('搜索索引加载器：优先读取页面配置中的带版本索引地址', async () => {
+  const state = createState();
+  const requestedUrls = [];
+  const configText = JSON.stringify({ searchIndexUrl: './search-index.json?v=abc1234567' });
+
+  await withMockDocument(configText, () =>
+    withMockFetch(
+      async (url) => {
+        requestedUrls.push(url);
+        return jsonResponse(createPayload([{ pageId: 'common', title: '知乎' }]));
+      },
+      async () => {
+        await loadBuildSearchIndex(state);
+        assert.equal(state.searchIndex.status, 'ready');
+        assert.deepEqual(requestedUrls, ['./search-index.json?v=abc1234567']);
+      }
+    )
+  );
+});
+
+test('搜索索引加载器：页面配置缺失或地址无效时回退默认相对路径', async () => {
+  const cases = [
+    { name: '配置缺省', textContent: JSON.stringify({ version: '1.0.0' }) },
+    { name: '空地址', textContent: JSON.stringify({ searchIndexUrl: '   ' }) },
+    { name: '非字符串', textContent: JSON.stringify({ searchIndexUrl: 123 }) },
+  ];
+
+  for (const testCase of cases) {
+    const state = createState();
+    const requestedUrls = [];
+    await withMockDocument(testCase.textContent, () =>
+      withMockFetch(
+        async (url) => {
+          requestedUrls.push(url);
+          return jsonResponse(createPayload([{ pageId: 'common', title: '知乎' }]));
+        },
+        async () => {
+          await loadBuildSearchIndex(state);
+          assert.equal(state.searchIndex.status, 'ready', testCase.name);
+          assert.deepEqual(requestedUrls, ['./search-index.json'], testCase.name);
+        }
+      )
+    );
+  }
+});

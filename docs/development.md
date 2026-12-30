@@ -104,6 +104,8 @@ npm run test:browser
 
 `npm run dev:astro` 会先运行 `scripts/prepare-astro-public.ts` 并启动 runtime esbuild watch，然后通过 Astro dev server 提供组件级快速刷新。它监听 `config/`、`assets/` 和数据准备相关 `src/lib/*` 目录，变更后重新准备 `public/` 资源；默认 `npm run dev` 仍保留为构建后静态服务。
 
+`npm run bench:search` 使用固定种子生成 100、1,000、5,000 条样本，在固定 Playwright 模拟环境中输出搜索索引体积、首屏可点、首搜、复搜、解析、渲染、长任务与字体流量，可通过 `BENCH_SIZES`、`BENCH_ROUNDS`、`BENCH_OUTPUT` 调整。
+
 `npm run check` 默认等同于 `npm run check:fast`，覆盖 JS 语法与 Astro 检查、`test/**/*.node-test.ts` 单元测试、构建、最终审计和 TypeScript 类型检查，不启动真实浏览器。`npm run check:browser` 会先构建，再通过 `scripts/test-browser.ts` 启动本地 `dist/` 静态服务，并执行 `test/browser/contract.ts` 覆盖真实浏览器中的路由、运行时配置注入、关键 `data-*`、主题和搜索契约；随后执行 `test/browser/local-import.ts` 覆盖本地书签导入预览的无外发请求、目录勾选、重复与差异预览、下载、应用与撤销。
 
 ## README 海报复拍
@@ -142,7 +144,7 @@ Astro 组件修改时必须保持以下契约稳定：
 - 运行时导航仍使用 `/?page=<id>` 和 `/?page=<id>#<categorySlug>`；未知路径不做旧式自动回跳。
 - 页面中保留 `#menav-runtime-config` 运行时配置注入，数据来自 `SiteModel.runtimeConfigJson`。
 - 导航、分类、站点、社交链接保留关键 `data-*`：`data-type`、`data-id`、`data-name`、`data-url`、`data-icon`、`data-container` 等。
-- `pinyin-match.js` 在首次聚焦或点击搜索框时懒加载，失败后下次聚焦重试；加载完成后若已有输入会自动重跑当前搜索。搜索逻辑优先读取 `search-index.json`，并使用全局 `PinyinMatch`。搜索索引由 `buildSearchIndex(siteModel)` 从 `siteModel.searchSources` 生成。
+- `pinyin-match.js` 在首次聚焦或点击搜索框时懒加载，失败后下次聚焦重试；加载完成后若已有输入会自动重跑当前搜索。搜索逻辑优先读取 `search-index.json`，并使用全局 `PinyinMatch`。搜索索引由 `buildSearchIndex(siteModel)` 从 `siteModel.searchSources` 生成；构建产物只写 schema 与运行时消费字段，版本脚本按稳定序列化计算内容版本并注入页面运行时配置的 `searchIndexUrl`，loader 缺失时回退 `./search-index.json`，最新构建时间见 `dist/build-record.json`。
 
 ## 资源目录
 

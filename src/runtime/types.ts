@@ -93,6 +93,7 @@ export type MenavConfig = {
   data?: MenavConfigData;
   icons?: MenavIconConfig;
   version?: unknown;
+  searchIndexUrl?: unknown;
 };
 
 export type RuntimeUiApi = {

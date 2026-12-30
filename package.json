@@ -45,6 +45,7 @@
     "dev:astro": "node -r ./scripts/register-ts.cjs ./scripts/dev-astro.ts",
     "test:browser": "node -r ./scripts/register-ts.cjs ./scripts/test-browser.ts",
     "poster": "node -r ./scripts/register-ts.cjs ./scripts/poster.ts",
+    "bench:search": "node -r ./scripts/register-ts.cjs ./scripts/measure-search-performance.ts",
     "backend:dev": "npm --prefix workers run dev",
     "backend:dev:local": "npm --prefix workers run dev:local",
     "backend:setup": "node -r ./scripts/register-ts.cjs ./scripts/backend-setup.ts",
