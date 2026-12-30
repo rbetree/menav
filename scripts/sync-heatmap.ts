@@ -5,6 +5,13 @@ const path = require('node:path') as typeof import('node:path');
 import { loadConfig } from '../src/lib/config/index.ts';
 import { extractYearlyContributionsInnerHtml } from '../src/lib/github/contributions.ts';
 import { createLogger, isVerbose, startTimer } from '../src/lib/logging/logger.ts';
+import {
+  buildSourceStatus,
+  normalizeSourceStatuses,
+  sanitizeDiagnosticError,
+  sanitizeDiagnosticUrl,
+} from '../src/lib/cache/source-status.ts';
+import type { SourceStatus } from '../src/lib/cache/source-status.ts';
 
 const log = createLogger('sync:heatmap');
 
@@ -43,9 +50,11 @@ type FetchTextOptions = {
 type SyncSourceReport = {
   name: string;
   url?: string;
-  status: 'success' | 'failed' | 'skipped';
+  result: 'success' | 'failed' | 'skipped';
   error?: string;
   fallback?: boolean;
+  lastSuccessAt?: string | null;
+  lastAttemptAt?: string;
 };
 
 type SyncReport = {
@@ -169,6 +178,101 @@ async function fetchTextWithTimeout(
   }
 }
 
+function loadHeatmapCacheFile(cachePath: string): {
+  exists: boolean;
+  payload: Record<string, unknown> | null;
+  sources: SourceStatus[];
+} {
+  try {
+    if (!fs.existsSync(cachePath)) return { exists: false, payload: null, sources: [] };
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      return { exists: false, payload: null, sources: [] };
+    }
+    const generatedAt = typeof parsed.generatedAt === 'string' ? parsed.generatedAt : undefined;
+    let sources = normalizeSourceStatuses(parsed.sources, generatedAt);
+    if (!sources.length) {
+      const sourceUrl = typeof parsed.sourceUrl === 'string' ? parsed.sourceUrl : '';
+      sources = normalizeSourceStatuses([
+        {
+          name: 'github-contributions',
+          url: sourceUrl,
+          result: 'success',
+          lastSuccessAt: generatedAt,
+          lastAttemptAt: generatedAt,
+        },
+      ]);
+    }
+    return { exists: true, payload: parsed, sources };
+  } catch {
+    return { exists: false, payload: null, sources: [] };
+  }
+}
+
+function writeHeatmapCacheFile(cachePath: string, payload: unknown): void {
+  ensureDir(path.dirname(cachePath));
+  fs.writeFileSync(cachePath, JSON.stringify(payload, null, 2), 'utf8');
+}
+
+function reportHeatmapFailure(
+  pages: ProjectPage[],
+  cacheBaseDir: string,
+  username: string,
+  url: string,
+  errorMessage: string
+): void {
+  const attemptedAt = new Date().toISOString();
+  let lastSuccessAt: string | null = null;
+  let fallback = false;
+
+  for (const { pageId } of pages) {
+    const cachePath = path.join(cacheBaseDir, `${pageId}.heatmap-cache.json`);
+    const previous = loadHeatmapCacheFile(cachePath);
+    if (!previous.exists || !previous.payload) continue;
+    // 用户名变更后旧缓存属于已移除来源，不再沿用。
+    if (String(previous.payload.username || '').trim() !== username) continue;
+
+    const status = buildSourceStatus({
+      name: 'github-contributions',
+      url,
+      previous: previous.sources[0] ?? null,
+      result: 'failed',
+      attemptedAt,
+    });
+    writeHeatmapCacheFile(cachePath, { ...previous.payload, sources: [status] });
+    if (status.lastSuccessAt) {
+      fallback = true;
+      lastSuccessAt = lastSuccessAt ?? status.lastSuccessAt;
+    } else if (previous.payload.html) {
+      fallback = true;
+    }
+    log.warn('保留上次贡献热力图缓存', {
+      page: pageId,
+      cache: cachePath,
+      lastSuccessAt: status.lastSuccessAt,
+    });
+  }
+
+  appendSyncReport({
+    script: 'heatmap',
+    success: 0,
+    failed: 1,
+    skipped: 0,
+    cacheWritten: false,
+    sources: [
+      {
+        name: 'github-contributions',
+        url: sanitizeDiagnosticUrl(url) || undefined,
+        result: 'failed',
+        lastSuccessAt,
+        lastAttemptAt: attemptedAt,
+        ...(fallback ? { fallback: true } : {}),
+        error: sanitizeDiagnosticError(errorMessage),
+      },
+    ],
+  });
+}
+
 async function main() {
   const elapsedMs = startTimer();
   const config = loadConfig() as ConfigLike;
@@ -208,51 +312,49 @@ async function main() {
   try {
     html = await fetchTextWithTimeout(url, { timeoutMs: settings.fetch.timeoutMs, headers });
   } catch (error) {
-    appendSyncReport({
-      script: 'heatmap',
-      success: 0,
-      failed: 1,
-      skipped: 0,
-      cacheWritten: false,
-      sources: [
-        { name: 'github-contributions', url, status: 'failed', error: getErrorMessage(error) },
-      ],
-    });
+    reportHeatmapFailure(pages, cacheBaseDir, username, url, getErrorMessage(error));
     log.warn('获取 GitHub contributions 失败（best-effort）', {
-      url,
-      message: getErrorMessage(error),
+      url: sanitizeDiagnosticUrl(url),
+      message: sanitizeDiagnosticError(getErrorMessage(error)),
     });
     return;
   }
 
   const innerHtml = extractYearlyContributionsInnerHtml(html);
   if (!innerHtml) {
-    appendSyncReport({
-      script: 'heatmap',
-      success: 0,
-      failed: 1,
-      skipped: 0,
-      cacheWritten: false,
-      sources: [
-        { name: 'github-contributions', url, status: 'failed', error: '贡献图 HTML 解析失败' },
-      ],
+    reportHeatmapFailure(pages, cacheBaseDir, username, url, '贡献图 HTML 解析失败');
+    log.warn('解析 contributions HTML 失败（best-effort）', {
+      url: sanitizeDiagnosticUrl(url),
+      username,
     });
-    log.warn('解析 contributions HTML 失败（best-effort）', { url, username });
     return;
   }
 
+  const attemptedAt = new Date().toISOString();
   for (const { pageId } of pages) {
+    const cachePath = path.join(cacheBaseDir, `${pageId}.heatmap-cache.json`);
+    const previous = loadHeatmapCacheFile(cachePath);
+    const previousSource =
+      previous.exists && String(previous.payload?.username || '').trim() === username
+        ? (previous.sources[0] ?? null)
+        : null;
+    const status = buildSourceStatus({
+      name: 'github-contributions',
+      url,
+      previous: previousSource,
+      result: 'success',
+      attemptedAt,
+    });
     const payload = {
       version: '1.0',
       pageId,
-      generatedAt: new Date().toISOString(),
+      generatedAt: attemptedAt,
       username,
-      sourceUrl: url,
+      sourceUrl: sanitizeDiagnosticUrl(url),
       html: innerHtml,
+      sources: [status],
     };
-
-    const cachePath = path.join(cacheBaseDir, `${pageId}.heatmap-cache.json`);
-    fs.writeFileSync(cachePath, JSON.stringify(payload, null, 2), 'utf8');
+    writeHeatmapCacheFile(cachePath, payload);
     log.ok('写入 heatmap 缓存', { page: pageId, cache: cachePath });
   }
 
@@ -262,7 +364,15 @@ async function main() {
     failed: 0,
     skipped: 0,
     cacheWritten: true,
-    sources: [{ name: 'github-contributions', url, status: 'success' }],
+    sources: [
+      {
+        name: 'github-contributions',
+        url: sanitizeDiagnosticUrl(url) || undefined,
+        result: 'success',
+        lastSuccessAt: attemptedAt,
+        lastAttemptAt: attemptedAt,
+      },
+    ],
   });
 
   log.ok('完成', { ms: elapsedMs(), pages: pages.length, username });
@@ -276,10 +386,18 @@ if (require.main === module) {
       failed: 1,
       skipped: 0,
       cacheWritten: false,
-      sources: [{ name: 'heatmap', status: 'failed', error: getErrorMessage(error) }],
+      sources: [
+        {
+          name: 'heatmap',
+          result: 'failed',
+          lastSuccessAt: null,
+          lastAttemptAt: new Date().toISOString(),
+          error: sanitizeDiagnosticError(getErrorMessage(error)),
+        },
+      ],
     });
     log.error('执行异常（best-effort，不阻断后续 build）', {
-      message: getErrorMessage(error),
+      message: sanitizeDiagnosticError(getErrorMessage(error)),
     });
     if (isVerbose() && error instanceof Error && error.stack) console.error(error.stack);
     process.exitCode = 0; // best-effort：不阻断后续 build

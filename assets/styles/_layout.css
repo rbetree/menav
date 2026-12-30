@@ -100,3 +100,9 @@
   font-size: 0.9rem;
   white-space: nowrap;
 }
+
+.sync-stale-notice {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  margin: 0.25rem 0 0.75rem;
+}

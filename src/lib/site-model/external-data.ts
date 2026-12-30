@@ -8,9 +8,17 @@ import {
 } from '../cache/articles.ts';
 import {
   buildProjectsMeta,
+  getGithubUsernameFromConfig,
+  normalizeGithubRepoUrl,
   tryLoadProjectsHeatmapCache,
   tryLoadProjectsRepoCache,
 } from '../cache/projects.ts';
+import {
+  collectFailedSources,
+  collectStaleSources,
+  mergeSourceStatuses,
+  normalizeSourceStatuses,
+} from '../cache/source-status.ts';
 import { renderMarkdownToHtml } from '../content/markdown.ts';
 import { ConfigError } from '../errors.ts';
 import { getPageConfigUpdatedAtMeta } from '../site-data/page-meta.ts';
@@ -38,6 +46,21 @@ function collectArticleSourceUrlSet(page: unknown): Set<string> {
       .map((site) => normalizeUrlKey((site as SiteItem).url))
       .filter((url): url is string => Boolean(url))
   );
+}
+
+function collectProjectRepoUrlSet(page: unknown): Set<string> {
+  const record = page && typeof page === 'object' ? (page as Record<string, unknown>) : null;
+  const sites: unknown[] = [];
+  if (record && Array.isArray(record.categories)) {
+    record.categories.forEach((category) => collectSitesRecursively(category, sites));
+  }
+  const urls = new Set<string>();
+  sites.forEach((site) => {
+    if (!site || typeof site !== 'object') return;
+    const canonical = normalizeGithubRepoUrl((site as SiteItem).url);
+    if (canonical) urls.add(normalizeUrlKey(canonical));
+  });
+  return urls;
 }
 
 function readContentPage(pageId: string, page: Record<string, unknown>, config: ResolvedConfig) {
@@ -103,8 +126,21 @@ function collectSiteExternalData(config: ResolvedConfig): SiteExternalData {
         externalData.content![nav.id] = readContentPage(nav.id, page, config);
       if (template === 'articles') {
         const baseline = stored.articles?.[nav.id] ?? { items: [], meta: null };
+        const baselineMeta =
+          baseline.meta && typeof baseline.meta === 'object'
+            ? (baseline.meta as Record<string, unknown>)
+            : null;
         const fresh = refreshedConfig ? tryLoadArticlesFeedCache(nav.id, refreshedConfig) : null;
         const sourceUrls = collectArticleSourceUrlSet(page);
+        const baselineSources = normalizeSourceStatuses(baselineMeta?.sources);
+        const freshHasStatuses = Boolean(fresh && Array.isArray(fresh.meta?.successfulSourceUrls));
+        const sources = freshHasStatuses
+          ? mergeSourceStatuses(normalizeSourceStatuses(fresh?.meta?.sources), baselineSources)
+          : baselineSources;
+        const staleSources = collectStaleSources(sources, sourceUrls);
+        const failedSources = collectFailedSources(sources, sourceUrls);
+        const baseMeta = fresh?.meta ?? baselineMeta;
+        const mergedMeta = baseMeta ? { ...baseMeta, sources, staleSources, failedSources } : null;
         // 已删除的订阅源不再回退；成功空 feed 清空该来源，失败来源保留 D1 的文章。
         const retained = baseline.items.filter((item) =>
           sourceUrls.has(normalizeUrlKey(item.sourceUrl))
@@ -127,9 +163,12 @@ function collectSiteExternalData(config: ResolvedConfig): SiteExternalData {
           const limit = Math.max(1, Math.min(500, Number(config.site?.rss?.articles?.total) || 50));
           const date = (item: SiteItem) => Date.parse(String(item.publishedAt ?? '')) || 0;
           const items = [...byUrl.values()].sort((a, b) => date(b) - date(a)).slice(0, limit);
-          externalData.articles![nav.id] = { items, meta: { ...fresh.meta, total: items.length } };
+          externalData.articles![nav.id] = {
+            items,
+            meta: { ...(mergedMeta || {}), total: items.length },
+          };
         } else {
-          externalData.articles![nav.id] = { ...baseline, items: retained };
+          externalData.articles![nav.id] = { ...baseline, items: retained, meta: mergedMeta };
         }
       }
       if (template === 'bookmarks')
@@ -139,27 +178,70 @@ function collectSiteExternalData(config: ResolvedConfig): SiteExternalData {
         };
       if (template === 'projects') {
         const project = stored.projects?.[nav.id];
+        const username = getGithubUsernameFromConfig(config);
         const freshHeatmap = refreshedConfig
-          ? tryLoadProjectsHeatmapCache(nav.id, refreshedConfig)
+          ? tryLoadProjectsHeatmapCache(nav.id, refreshedConfig, username)
           : null;
         const freshRepos = refreshedConfig
           ? tryLoadProjectsRepoCache(nav.id, refreshedConfig)
           : null;
+        const repoUrls = collectProjectRepoUrlSet(page);
         const baselineRepos = project?.repoMetaMap
           ? new Map(Object.entries(project.repoMetaMap) as [string, RepoMeta][])
           : new Map<string, RepoMeta>();
         for (const [url, meta] of freshRepos?.map ?? []) baselineRepos.set(url, meta);
-        externalData.projects![nav.id] = {
-          heatmap: project?.heatmap
+
+        const baselineRepoSources = normalizeSourceStatuses(project?.repoSources);
+        const repoSources = freshRepos
+          ? mergeSourceStatuses(freshRepos.meta.sources, baselineRepoSources)
+          : baselineRepoSources;
+
+        const baselineHeatmapSources = normalizeSourceStatuses(
+          project?.heatmap?.sources ?? project?.heatmap?.meta?.sources
+        );
+        const heatmapSources = freshHeatmap
+          ? mergeSourceStatuses(freshHeatmap.meta.sources, baselineHeatmapSources)
+          : baselineHeatmapSources;
+        const heatmapStale = collectStaleSources(heatmapSources);
+        const heatmapFailed = collectFailedSources(heatmapSources);
+        const baselineHeatmapUsername = project?.heatmap?.meta?.username
+          ? String(project.heatmap.meta.username)
+          : '';
+        const baselineHeatmap =
+          project?.heatmap && (!baselineHeatmapUsername || baselineHeatmapUsername === username)
             ? { ...project.heatmap, html: sanitizeContributionsHtml(project.heatmap.html) }
-            : null,
+            : null;
+        const heatmapEntry = freshHeatmap
+          ? {
+              html: freshHeatmap.html,
+              meta: {
+                ...freshHeatmap.meta,
+                sources: heatmapSources,
+                staleSources: heatmapStale,
+                failedSources: heatmapFailed,
+              },
+              sources: heatmapSources,
+            }
+          : baselineHeatmap
+            ? {
+                ...baselineHeatmap,
+                meta: {
+                  ...(baselineHeatmap.meta || {}),
+                  sources: heatmapSources,
+                  staleSources: heatmapStale,
+                  failedSources: heatmapFailed,
+                },
+                sources: heatmapSources,
+              }
+            : null;
+        externalData.projects![nav.id] = {
+          heatmap: heatmapEntry,
           repoMetaMap: baselineRepos,
+          repoSources,
+          repoStaleSources: collectStaleSources(repoSources, repoUrls),
+          repoFailedSources: collectFailedSources(repoSources, repoUrls),
+          hasRepoSource: repoUrls.size > 0,
         };
-        if (freshHeatmap)
-          externalData.projects![nav.id].heatmap = {
-            html: freshHeatmap.html,
-            meta: freshHeatmap.meta,
-          };
       }
     }
     return externalData;
@@ -189,14 +271,21 @@ function collectSiteExternalData(config: ResolvedConfig): SiteExternalData {
     if (template === 'projects') {
       const heatmapCache = tryLoadProjectsHeatmapCache(pageId, config);
       const repoCache: ProjectRepoCache = tryLoadProjectsRepoCache(pageId, config);
+      const repoUrls = collectProjectRepoUrlSet(page);
+      const repoSources = repoCache ? repoCache.meta.sources : [];
       externalData.projects![pageId] = {
         heatmap: heatmapCache
           ? {
               html: heatmapCache.html,
               meta: heatmapCache.meta as Record<string, unknown>,
+              sources: heatmapCache.meta.sources,
             }
           : null,
         repoMetaMap: repoCache ? repoCache.map : null,
+        repoSources,
+        repoStaleSources: collectStaleSources(repoSources, repoUrls),
+        repoFailedSources: collectFailedSources(repoSources, repoUrls),
+        hasRepoSource: repoUrls.size > 0,
       };
     }
   });

@@ -31,10 +31,14 @@ export interface PageData {
   contentHtml?: string;
   projectsMeta?: {
     heatmap?: Record<string, unknown>;
+    repoStaleSources?: Array<{ name: string; url: string; lastSuccessAt: string | null }>;
+    repoFailedSources?: Array<{ name: string; url: string; lastSuccessAt: string | null }>;
+    repoMetaMissing?: boolean;
     [key: string]: unknown;
   };
   articlesItems?: SiteItem[];
   articlesCategories?: CategoryItem[];
+  articlesMeta?: Record<string, unknown> | null;
   pageMeta?: PageMeta;
   [key: string]: unknown;
 }

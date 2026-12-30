@@ -4,6 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '../logging/logger.ts';
 import { collectSitesRecursively, normalizeUrlKey } from '../site-data/sites.ts';
+import {
+  collectFailedSources,
+  collectStaleSources,
+  normalizeSourceStatuses,
+} from './source-status.ts';
+import type { SourceNotice, SourceStatus } from './source-status.ts';
 
 type RenderConfigLike = {
   snapshot?: { cacheDir?: string };
@@ -32,7 +38,8 @@ type ArticlesFeedCachePayload = {
     successSites?: unknown;
   };
   articles?: CacheArticleInput[];
-  sites?: Array<{ url?: unknown; status?: unknown }>;
+  sites?: unknown;
+  sources?: unknown;
 };
 
 type ArticleItem = SiteItem & {
@@ -54,6 +61,9 @@ type ArticlesFeedCache = {
     total: unknown;
     successSites?: unknown;
     successfulSourceUrls?: string[];
+    sources: SourceStatus[];
+    staleSources: SourceNotice[];
+    failedSources: SourceNotice[];
   };
 };
 
@@ -116,21 +126,35 @@ function tryLoadArticlesFeedCache(
       ? items.filter((item) => allowedSourceUrls.has(normalizeUrlKey(item.sourceUrl)))
       : items;
 
+    const generatedAt = parsed.generatedAt || '';
+    const fallbackTime = typeof generatedAt === 'string' ? generatedAt : '';
+    const hasSourceRecords = Array.isArray(parsed.sources) || Array.isArray(parsed.sites);
+    let sources = hasSourceRecords ? normalizeSourceStatuses(parsed.sources, fallbackTime) : [];
+    if (hasSourceRecords && !sources.length) {
+      sources = normalizeSourceStatuses(parsed.sites, fallbackTime);
+    }
+    const visibleSources = allowedSourceUrls
+      ? sources.filter((source) => allowedSourceUrls.has(normalizeUrlKey(source.url)))
+      : sources;
+
     return {
       items: visibleItems,
       meta: {
         pageId: parsed.pageId || pageId,
-        generatedAt: parsed.generatedAt || '',
+        generatedAt,
         ...(parsed.stats?.successSites !== undefined
           ? { successSites: parsed.stats.successSites }
           : {}),
-        ...(Array.isArray(parsed.sites)
+        ...(hasSourceRecords
           ? {
-              successfulSourceUrls: parsed.sites
-                .filter((site) => site.status === 'success' && typeof site.url === 'string')
-                .map((site) => String(site.url)),
+              successfulSourceUrls: visibleSources
+                .filter((source) => source.result === 'success')
+                .map((source) => source.url),
             }
           : {}),
+        sources: visibleSources,
+        staleSources: collectStaleSources(visibleSources),
+        failedSources: collectFailedSources(visibleSources),
         total: allowedSourceUrls
           ? visibleItems.length
           : parsed.stats && Number.isFinite(parsed.stats.totalArticles)

@@ -4,25 +4,35 @@ const path = require('node:path') as typeof import('node:path');
 
 import { loadConfig } from '../src/lib/config/index.ts';
 import { createLogger, isVerbose, startTimer } from '../src/lib/logging/logger.ts';
-import { collectSitesRecursively } from '../src/lib/site-data/sites.ts';
+import { collectSitesRecursively, normalizeUrlKey } from '../src/lib/site-data/sites.ts';
+import {
+  buildSourceStatus,
+  decideSourceCacheWrite,
+  normalizeSourceStatuses,
+  sanitizeDiagnosticError,
+  sanitizeDiagnosticUrl,
+} from '../src/lib/cache/source-status.ts';
+import type { SourceStatus } from '../src/lib/cache/source-status.ts';
 
-const { fetchWithRedirects, writeSourceCacheIfUsable } = require('./sync-articles.ts') as {
-  fetchWithRedirects: (
-    url: string,
-    options: {
-      timeoutMs: number;
-      maxRedirects: number;
-      headers: Record<string, string>;
-      maxBytes: number;
-    }
-  ) => Promise<{ url: string; text: string }>;
-  writeSourceCacheIfUsable: (
-    cachePath: string,
-    payload: unknown,
-    totalSources: number,
-    successSources: number
-  ) => boolean;
-};
+const { fetchWithRedirects, writeSourceCacheFile, writeSourceCacheIfUsable } =
+  require('./sync-articles.ts') as {
+    fetchWithRedirects: (
+      url: string,
+      options: {
+        timeoutMs: number;
+        maxRedirects: number;
+        headers: Record<string, string>;
+        maxBytes: number;
+      }
+    ) => Promise<{ url: string; text: string }>;
+    writeSourceCacheIfUsable: (
+      cachePath: string,
+      payload: unknown,
+      totalSources: number,
+      successSources: number
+    ) => boolean;
+    writeSourceCacheFile: (cachePath: string, payload: unknown) => void;
+  };
 
 const log = createLogger('sync:projects');
 
@@ -102,9 +112,11 @@ type RepoMeta = {
 type SyncSourceReport = {
   name: string;
   url?: string;
-  status: 'success' | 'failed' | 'skipped';
+  result: 'success' | 'failed' | 'skipped';
   error?: string;
   fallback?: boolean;
+  lastSuccessAt?: string | null;
+  lastAttemptAt?: string;
 };
 
 type SyncReport = {
@@ -343,30 +355,53 @@ async function runPool<TItem, TResult>(
   return results;
 }
 
-function loadPreviousRepoMetas(cachePath: string): RepoMeta[] {
+function loadPreviousRepoCache(cachePath: string): {
+  exists: boolean;
+  payload: Record<string, unknown> | null;
+  repos: RepoMeta[];
+  sources: SourceStatus[];
+} {
   try {
-    if (!fs.existsSync(cachePath)) return [];
-    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as {
-      repos?: Array<Record<string, unknown> | null>;
-    } | null;
-    const raw = Array.isArray(parsed?.repos) ? parsed.repos : [];
-    return raw
+    if (!fs.existsSync(cachePath)) {
+      return { exists: false, payload: null, repos: [], sources: [] };
+    }
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      return { exists: false, payload: null, repos: [], sources: [] };
+    }
+    const raw = Array.isArray(parsed.repos) ? parsed.repos : [];
+    const repos = raw
       .map((repo): RepoMeta | null => {
         if (!repo || typeof repo !== 'object') return null;
-        const canonicalUrl = isGithubRepoUrl(repo.url)?.canonicalUrl;
+        const record = repo as Record<string, unknown>;
+        const canonicalUrl = isGithubRepoUrl(record.url)?.canonicalUrl;
         if (!canonicalUrl) return null;
         return {
           url: canonicalUrl,
-          fullName: repo.fullName ? String(repo.fullName) : '',
-          language: repo.language ? String(repo.language) : '',
-          languageColor: repo.languageColor ? String(repo.languageColor) : '',
-          stars: Number.isFinite(repo.stars) ? Number(repo.stars) : null,
-          forks: Number.isFinite(repo.forks) ? Number(repo.forks) : null,
+          fullName: record.fullName ? String(record.fullName) : '',
+          language: record.language ? String(record.language) : '',
+          languageColor: record.languageColor ? String(record.languageColor) : '',
+          stars: Number.isFinite(record.stars) ? Number(record.stars) : null,
+          forks: Number.isFinite(record.forks) ? Number(record.forks) : null,
         };
       })
       .filter((repo): repo is RepoMeta => Boolean(repo));
+    const generatedAt = typeof parsed.generatedAt === 'string' ? parsed.generatedAt : undefined;
+    let sources = normalizeSourceStatuses(parsed.sources, generatedAt);
+    if (!sources.length && repos.length) {
+      sources = normalizeSourceStatuses(
+        repos.map((repo) => ({
+          name: repo.url,
+          url: repo.url,
+          result: 'success',
+          lastSuccessAt: generatedAt,
+          lastAttemptAt: generatedAt,
+        }))
+      );
+    }
+    return { exists: true, payload: parsed, repos, sources };
   } catch {
-    return [];
+    return { exists: false, payload: null, repos: [], sources: [] };
   }
 }
 
@@ -443,43 +478,75 @@ async function main() {
     repos.forEach((r) => unique.set(r.canonicalUrl, r));
     const repoList = Array.from(unique.values());
 
+    const cachePath = path.join(cacheBaseDir, `${pageId}.repo-cache.json`);
+    const previousCache = loadPreviousRepoCache(cachePath);
+
     if (!repoList.length) {
-      log.ok('页面未发现 GitHub 仓库链接，跳过', { page: pageId });
+      if (previousCache.exists) {
+        writeSourceCacheFile(cachePath, {
+          version: '1.0',
+          pageId,
+          generatedAt: new Date().toISOString(),
+          repos: [],
+          sources: [],
+          stats: { totalRepos: 0, success: 0, failed: 0 },
+        });
+        cacheWritten = true;
+        log.ok('页面已无 GitHub 仓库链接，已清空旧缓存', { page: pageId, cache: cachePath });
+      } else {
+        log.ok('页面未发现 GitHub 仓库链接，跳过', { page: pageId });
+      }
       continue;
     }
 
     let success = 0;
     let failed = 0;
     const errors = new Map<string, string>();
+    const attemptedAtByUrl = new Map<string, string>();
 
     const freshMetas = await runPool(repoList, settings.fetch.concurrency, async (repo) => {
       try {
         const meta = await fetchRepoMeta(repo, settings, colors);
         success += 1;
+        attemptedAtByUrl.set(repo.canonicalUrl, new Date().toISOString());
         return meta;
       } catch (error) {
         failed += 1;
+        attemptedAtByUrl.set(repo.canonicalUrl, new Date().toISOString());
         errors.set(repo.canonicalUrl, getErrorMessage(error));
         log.warn('拉取仓库元信息失败（best-effort）', {
-          repo: repo.canonicalUrl,
-          message: getErrorMessage(error),
+          repo: sanitizeDiagnosticUrl(repo.canonicalUrl),
+          message: sanitizeDiagnosticError(getErrorMessage(error)),
         });
         return null;
       }
     });
 
-    const cachePath = path.join(cacheBaseDir, `${pageId}.repo-cache.json`);
-    const previousMetas = loadPreviousRepoMetas(cachePath);
+    const previousSourcesByKey = new Map(
+      previousCache.sources.map((source) => [normalizeUrlKey(source.url), source])
+    );
+    const sourceStatuses: SourceStatus[] = repoList.map((repo) => {
+      const result = errors.has(repo.canonicalUrl) ? 'failed' : 'success';
+      return buildSourceStatus({
+        name: `${repo.owner}/${repo.repo}`,
+        url: repo.canonicalUrl,
+        previous: previousSourcesByKey.get(normalizeUrlKey(repo.canonicalUrl)) ?? null,
+        result,
+        attemptedAt: attemptedAtByUrl.get(repo.canonicalUrl),
+      });
+    });
+
     const { repos: mergedRepos, retainedUrls } = mergeRepoMetas(
       repoList,
       freshMetas,
-      previousMetas
+      previousCache.repos
     );
     const payload = {
       version: '1.0',
       pageId,
       generatedAt: new Date().toISOString(),
       repos: mergedRepos,
+      sources: sourceStatuses,
       stats: {
         totalRepos: repoList.length,
         success,
@@ -487,25 +554,55 @@ async function main() {
       },
     };
 
-    const written = writeSourceCacheIfUsable(cachePath, payload, repoList.length, success);
+    const writeDecision = decideSourceCacheWrite(repoList.length, success, previousCache.exists);
+    let written = false;
+    if (writeDecision === 'update') {
+      written = writeSourceCacheIfUsable(cachePath, payload, repoList.length, success);
+    } else if (writeDecision === 'status-only') {
+      // 全部失败时保留上次成功数据与 generatedAt，只记录本次尝试与结果。
+      const currentUrls = new Set(repoList.map((repo) => normalizeUrlKey(repo.canonicalUrl)));
+      const retainedRepos = previousCache.repos.filter((repo) =>
+        currentUrls.has(normalizeUrlKey(repo.url))
+      );
+      const previousPayload = previousCache.payload || {};
+      writeSourceCacheFile(cachePath, {
+        ...previousPayload,
+        version: previousPayload.version ?? '1.0',
+        pageId: previousPayload.pageId ?? pageId,
+        repos: retainedRepos,
+        sources: sourceStatuses,
+        stats: {
+          totalRepos: repoList.length,
+          success,
+          failed,
+        },
+      });
+    }
     cacheWritten = cacheWritten || written;
     if (!written) {
       log.warn('全部仓库来源失败，保留上一次成功缓存', {
         page: pageId,
         cache: cachePath,
         failed,
+        statusRecorded: writeDecision === 'status-only',
       });
     }
 
     reportSources.push(
-      ...repoList.map((repo): SyncSourceReport => {
+      ...repoList.map((repo, index): SyncSourceReport => {
         const error = errors.get(repo.canonicalUrl);
+        const status = sourceStatuses[index];
+        const fallback =
+          retainedUrls.has(repo.canonicalUrl) ||
+          (status.result !== 'success' && Boolean(status.lastSuccessAt));
         return {
-          name: repo.canonicalUrl,
-          url: repo.canonicalUrl,
-          status: error ? 'failed' : 'success',
-          ...(error ? { error } : {}),
-          ...(retainedUrls.has(repo.canonicalUrl) ? { fallback: true } : {}),
+          name: status.name,
+          url: sanitizeDiagnosticUrl(status.url) || undefined,
+          result: status.result,
+          lastSuccessAt: status.lastSuccessAt,
+          lastAttemptAt: status.lastAttemptAt ?? undefined,
+          ...(fallback ? { fallback: true } : {}),
+          ...(error ? { error: sanitizeDiagnosticError(error) } : {}),
         };
       })
     );
@@ -524,8 +621,8 @@ async function main() {
 
   appendSyncReport({
     script: 'projects',
-    success: reportSources.filter((source) => source.status === 'success').length,
-    failed: reportSources.filter((source) => source.status === 'failed').length,
+    success: reportSources.filter((source) => source.result === 'success').length,
+    failed: reportSources.filter((source) => source.result === 'failed').length,
     skipped: 0,
     cacheWritten,
     sources: reportSources,
@@ -542,10 +639,18 @@ if (require.main === module) {
       failed: 1,
       skipped: 0,
       cacheWritten: false,
-      sources: [{ name: 'projects', status: 'failed', error: getErrorMessage(error) }],
+      sources: [
+        {
+          name: 'projects',
+          result: 'failed',
+          lastSuccessAt: null,
+          lastAttemptAt: new Date().toISOString(),
+          error: sanitizeDiagnosticError(getErrorMessage(error)),
+        },
+      ],
     });
     log.error('执行异常（best-effort，不阻断后续 build）', {
-      message: getErrorMessage(error),
+      message: sanitizeDiagnosticError(getErrorMessage(error)),
     });
     if (isVerbose() && error instanceof Error && error.stack) console.error(error.stack);
     process.exitCode = 0; // best-effort：不阻断后续 build
@@ -555,6 +660,6 @@ if (require.main === module) {
 module.exports = {
   getSettings,
   findProjectsPages,
-  loadPreviousRepoMetas,
+  loadPreviousRepoCache,
   mergeRepoMetas,
 };

@@ -7,6 +7,7 @@ import SiteCard from './SiteCard.astro';
 import type { PageData } from '../types/page';
 import type { RenderContext } from '../types/render';
 import { DEFAULT_RENDER_CONTEXT } from '../lib/view-data/render-context.ts';
+import { formatSourceNoticeList } from '../lib/cache/source-status.ts';
 
 interface Props {
   page?: PageData;
@@ -20,6 +21,28 @@ const navigation = Array.isArray(page.navigation) ? page.navigation : [];
 const articlesItems = Array.isArray(page.articlesItems) ? page.articlesItems : [];
 const articlesCategories = Array.isArray(page.articlesCategories) ? page.articlesCategories : [];
 const articleCards = articlesCategories.flatMap((category) => category.cards || []);
+const articlesMeta =
+  page.articlesMeta && typeof page.articlesMeta === 'object' ? page.articlesMeta : null;
+const articleStaleSources = Array.isArray(articlesMeta?.staleSources)
+  ? articlesMeta.staleSources
+  : [];
+const articleFailedSources = Array.isArray(articlesMeta?.failedSources)
+  ? articlesMeta.failedSources
+  : [];
+const articleSources = Array.isArray(articlesMeta?.sources) ? articlesMeta.sources : [];
+const articlesEmptyText =
+  articleSources.length > 0 &&
+  articleSources.every((source) => source && source.result === 'success')
+    ? '暂无文章，订阅源最近一次返回空结果。'
+    : '暂无文章，外部来源尚未同步或暂时无法访问。';
+const projectsMeta =
+  page.projectsMeta && typeof page.projectsMeta === 'object' ? page.projectsMeta : {};
+const repoStaleSources = Array.isArray(projectsMeta.repoStaleSources)
+  ? projectsMeta.repoStaleSources
+  : [];
+const repoFailedSources = Array.isArray(projectsMeta.repoFailedSources)
+  ? projectsMeta.repoFailedSources
+  : [];
 ---
 
 {
@@ -66,6 +89,19 @@ const articleCards = articlesCategories.flatMap((category) => category.cards || 
   ) : templateName === 'projects' ? (
     <div class="page-template page-template-projects">
       <PageHeader page={page} />
+      {repoStaleSources.length > 0 && (
+        <p class="sync-stale-notice" role="status">
+          部分仓库信息暂时无法更新，显示上次成功的内容：{formatSourceNoticeList(repoStaleSources)}
+        </p>
+      )}
+      {repoFailedSources.length > 0 && (
+        <p class="empty-content">
+          部分仓库信息暂时无法获取：{formatSourceNoticeList(repoFailedSources)}
+        </p>
+      )}
+      {projectsMeta.repoMetaMissing && (
+        <p class="empty-content">仓库统计信息暂时不可用，仅显示标题与描述。</p>
+      )}
       {page.projectsMeta?.heatmap && <GitHubHeatmap heatmap={page.projectsMeta.heatmap} />}
       {categories.map((category) => (
         <Category category={category} renderContext={renderContext} />
@@ -74,6 +110,16 @@ const articleCards = articlesCategories.flatMap((category) => category.cards || 
   ) : templateName === 'articles' ? (
     <div class="page-template page-template-articles">
       <PageHeader page={page} />
+      {articleStaleSources.length > 0 && (
+        <p class="sync-stale-notice" role="status">
+          部分订阅源暂时无法更新，显示上次成功的内容：{formatSourceNoticeList(articleStaleSources)}
+        </p>
+      )}
+      {articleFailedSources.length > 0 && (
+        <p class="empty-content">
+          部分订阅源暂时无法访问：{formatSourceNoticeList(articleFailedSources)}
+        </p>
+      )}
       {articlesItems.length > 0 ? (
         <>
           {articlesCategories.length > 0 ? (
@@ -163,7 +209,12 @@ const articleCards = articlesCategories.flatMap((category) => category.cards || 
           </div>
         </>
       ) : (
-        categories.map((category) => <Category category={category} renderContext={renderContext} />)
+        <>
+          <p class="empty-content">{articlesEmptyText}</p>
+          {categories.map((category) => (
+            <Category category={category} renderContext={renderContext} />
+          ))}
+        </>
       )}
     </div>
   ) : (
