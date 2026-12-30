@@ -48,6 +48,32 @@ npm run test:browser
 
 `npm run check` 默认等同于 `npm run check:fast`，覆盖 JS 语法与 Astro 检查、`test/**/*.node-test.ts` 单元测试、构建、最终审计和 TypeScript 类型检查，不启动真实浏览器。`npm run check:browser` 会先构建，再通过 `scripts/test-browser.ts` 启动本地 `dist/` 静态服务，并执行 `test/browser/contract.ts` 覆盖真实浏览器中的路由、运行时配置注入、关键 `data-*`、主题和搜索契约。
 
+## README 海报复拍
+
+README 的明暗海报（`docs/images/menav-{dark,light}.jpg`）由 `npm run poster` 从当前工作树构建的示例站复拍；脚本不在 CI 中运行，也不会自动改动仓库。
+
+```bash
+npm run poster            # 生成对照图到 poster-out/
+npm run poster -- --write # 核对后写入 docs/images/
+```
+
+脚本在系统临时目录创建示例站隔离副本，只复制仓库文件并用目录链接复用 `node_modules`。演示差异（常用页置顶 10 项、Menav 规范为 MeNav、补 Notion、固定待办与时间、手机搜索「设计」）只写入副本，不改仓库配置。截图只访问本地静态站：站点图标请求由 `assets/poster/logos/` 的本地 SVG 响应，字体使用内置文楷；没有本地图标的站点按页面设计回退到 Font Awesome。
+
+输出目录 `poster-out/`（已忽略）包含：
+
+- `screens/`：桌面 1460×722 与手机 393×779 的原始截图（DPR 2）。
+- `MeNav-{dark,light}.png`：1920×1080 画布 DPR 1.5 的无损合成图（2880×1620）。
+- `menav-{dark,light}.jpg`：JPEG 质量 94，供 README 使用；单张建议不超过 600 KiB，超出时脚本输出警告。
+- `poster-meta.json`：构建提交、浏览器与字体版本、图标来源、图片尺寸与字节数、页面检查结果。
+
+人工选择流程：
+
+1. 界面视觉相关 PR 运行 `npm run poster`，把 `poster-out/` 中的 JPG 与现有 `docs/images/` 对照，按需贴图说明差异。
+2. 发布前核对是否需要换图；确认后运行 `npm run poster -- --write` 写入 `docs/images/`，连同 README 一起提交。
+3. 时间、图标或示例数据变化不会触发 CI 改图；图标来源固定在 `assets/poster/logos/`（`@iconify-json/logos@1.2.21`，见 `licenses/iconify-logos.NOTICE.md`），页面布局与字号沿用当前构建。
+
+`assets/preview_dark.png` 与 `assets/preview_light.png` 仍保留，`og:image` 默认仍指向 `assets/preview_dark.png`。
+
 ## 运行时契约
 
 Astro 组件修改时必须保持以下契约稳定：
