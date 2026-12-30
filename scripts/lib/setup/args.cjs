@@ -176,6 +176,7 @@ const VERIFY_OPTIONS = {
   '--query': { key: 'query', type: 'value' },
   '--expect-version': { key: 'expectVersion', type: 'value' },
   '--expect-index-version': { key: 'expectIndexVersion', type: 'value' },
+  '--expect-commit': { key: 'expectCommit', type: 'value' },
   '--no-browser': { key: 'noBrowser', type: 'boolean' },
   '--require-browser': { key: 'requireBrowser', type: 'boolean' },
   '--timeout': { key: 'timeout', type: 'value' },
@@ -224,6 +225,14 @@ function parseVerifyArgs(argv, defaults = {}) {
     if (!expectIndexVersion) return { ok: false, error: '--expect-index-version 不能为空' };
   }
 
+  let expectCommit = null;
+  if (values.expectCommit !== undefined) {
+    expectCommit = String(values.expectCommit).trim().toLowerCase();
+    if (!/^[0-9a-f]{7,40}$/.test(expectCommit)) {
+      return { ok: false, error: '--expect-commit 应为 7-40 位十六进制提交 SHA' };
+    }
+  }
+
   let timeoutMs = 15000;
   if (values.timeout !== undefined) {
     const parsedTimeout = parsePositiveInteger(values.timeout, '--timeout');
@@ -240,6 +249,7 @@ function parseVerifyArgs(argv, defaults = {}) {
       query,
       expectVersion,
       expectIndexVersion,
+      expectCommit,
       skipBrowser: Boolean(values.noBrowser),
       requireBrowser: Boolean(values.requireBrowser),
       timeoutMs,
@@ -258,6 +268,7 @@ function verifyHelpText() {
     '  --query <搜索词>         搜索验收词，默认 zhihu',
     '  --expect-version <版本>  预期站点版本，默认读取本仓库 package.json 的 version',
     '  --expect-index-version <hash> 预期搜索索引版本',
+    '  --expect-commit <sha>    预期构建提交（核对 menav-build.json 的 commit）',
     '  --no-browser             跳过浏览器验收，结果标为部分验收',
     '  --require-browser        要求浏览器验收，浏览器不可用时判为验证失败',
     '  --timeout <毫秒>         单个请求或浏览器步骤超时，默认 15000',

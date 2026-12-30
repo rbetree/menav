@@ -47,14 +47,19 @@ function makeFixture(options = {}) {
     },
   };
   const styleHref = options.absoluteAsset ? '/assets/style.css?v=abc' : './assets/style.css?v=abc';
+  const fontSheetHref = options.absoluteFontSheet
+    ? '/assets/fonts/wenkai/style.css'
+    : './assets/fonts/wenkai/style.css';
   const template =
     pageIds.includes('bookmarks') && !options.omitPageStructure
       ? '<template data-page-template="bookmarks"><div class="page" id="bookmarks"></div></template>'
       : '';
+  const fontLink = options.omitFonts ? '' : `<link rel="stylesheet" href="${fontSheetHref}">`;
   const html = [
     '<!doctype html><html><head>',
     `<script id="menav-runtime-config" type="application/json">${JSON.stringify(config)}</script>`,
     `<link rel="stylesheet" href="${styleHref}">`,
+    fontLink,
     '<script src="./script.js?v=def" defer></script>',
     '</head><body>',
     `<div class="page active" id="${homePageId}"></div>`,
@@ -62,13 +67,36 @@ function makeFixture(options = {}) {
     '</body></html>',
   ].join('');
 
+  const manifest =
+    options.dynamicManifest === true
+      ? { publicationId: 'job-1', revision: 3 }
+      : {
+          schemaVersion: 1,
+          buildId: 'abc123def456',
+          version: options.version || '2.0.0',
+          commit: options.commit === undefined ? 'a'.repeat(40) : options.commit,
+          indexVersion: options.manifestIndexVersion || computedVersion,
+        };
+
   const files = {
     'index.html': html,
     'assets/style.css': 'body{}',
     'script.js': 'void 0',
   };
   if (!options.missingIndex) files['search-index.json'] = JSON.stringify(index);
-  return { index, config, html, computedVersion, files };
+  if (!options.missingManifest) {
+    files['menav-build.json'] =
+      options.manifestContent === undefined ? JSON.stringify(manifest) : options.manifestContent;
+  }
+  if (!options.omitFonts) {
+    files['assets/fonts/wenkai/style.css'] =
+      options.fontCss || "@font-face{src:url('./files/a.woff2');}";
+    if (!options.missingFontFiles) {
+      files['assets/fonts/wenkai/files/a.woff2'] = 'font-a';
+      files['assets/fonts/wenkai/files/b.woff2'] = 'font-b';
+    }
+  }
+  return { index, config, html, computedVersion, manifest, files };
 }
 
 function startFixtureServer(files, options = {}) {
@@ -177,8 +205,10 @@ test('verify：HTTP 检查全通过且跳过浏览器时标为部分验收', asy
         'page',
         'search_index',
         'index_version',
+        'build_manifest',
         'search',
         'subpath_assets',
+        'theme_fonts',
         'browser',
       ]
     );
@@ -472,6 +502,136 @@ test('verify：参数错误返回退出码 2 且输出可解析', async () => {
   const help = await runVerify(['--help']);
   assert.equal(help.code, 0);
   assert.ok(help.stdout.includes('--url'));
+});
+
+test('verify：缺少版本清单、索引版本或提交不一致时判为失败', async () => {
+  const missingFixture = makeFixture({ missingManifest: true });
+  const missing = await startFixtureServer(missingFixture.files);
+  try {
+    const { code, result } = await runVerify([
+      '--url',
+      `http://127.0.0.1:${missing.port}/`,
+      '--json',
+      '--no-browser',
+    ]);
+    assert.equal(code, 6);
+    assert.equal(findCheck(result, 'build_manifest').status, 'failed');
+    assert.ok(findCheck(result, 'build_manifest').detail.includes('menav-build.json'));
+  } finally {
+    await closeServer(missing.server);
+  }
+
+  const staleIndexFixture = makeFixture({ manifestIndexVersion: 'deadbeef00' });
+  const staleIndex = await startFixtureServer(staleIndexFixture.files);
+  try {
+    const { code, result } = await runVerify([
+      '--url',
+      `http://127.0.0.1:${staleIndex.port}/`,
+      '--json',
+      '--no-browser',
+    ]);
+    assert.equal(code, 6);
+    assert.equal(findCheck(result, 'build_manifest').status, 'failed');
+    assert.ok(findCheck(result, 'build_manifest').detail.includes('indexVersion'));
+  } finally {
+    await closeServer(staleIndex.server);
+  }
+
+  const fixture = makeFixture();
+  const { server, port } = await startFixtureServer(fixture.files);
+  try {
+    const wrongCommit = await runVerify([
+      '--url',
+      `http://127.0.0.1:${port}/`,
+      '--json',
+      '--no-browser',
+      '--expect-commit',
+      'b'.repeat(40),
+    ]);
+    assert.equal(wrongCommit.code, 6);
+    assert.equal(findCheck(wrongCommit.result, 'build_manifest').status, 'failed');
+    assert.ok(findCheck(wrongCommit.result, 'build_manifest').detail.includes('期望提交'));
+
+    const rightCommit = await runVerify([
+      '--url',
+      `http://127.0.0.1:${port}/`,
+      '--json',
+      '--no-browser',
+      '--expect-commit',
+      'a'.repeat(12),
+    ]);
+    assert.equal(rightCommit.code, 0);
+    assert.equal(findCheck(rightCommit.result, 'build_manifest').status, 'ok');
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test('verify：动态后台版本标记跳过静态清单核对', async () => {
+  const fixture = makeFixture({ dynamicManifest: true });
+  const { server, port } = await startFixtureServer(fixture.files);
+  try {
+    const { code, result } = await runVerify([
+      '--url',
+      `http://127.0.0.1:${port}/`,
+      '--json',
+      '--no-browser',
+    ]);
+    assert.equal(code, 0);
+    assert.equal(findCheck(result, 'build_manifest').status, 'skipped');
+    assert.ok(findCheck(result, 'build_manifest').detail.includes('backend:verify'));
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test('verify：主题字体缺失、未保留子路径或使用系统字体分别处理', async () => {
+  const missingFontFixture = makeFixture({ missingFontFiles: true });
+  const missing = await startFixtureServer(missingFontFixture.files);
+  try {
+    const { code, result } = await runVerify([
+      '--url',
+      `http://127.0.0.1:${missing.port}/`,
+      '--json',
+      '--no-browser',
+    ]);
+    assert.equal(code, 6);
+    assert.equal(findCheck(result, 'theme_fonts').status, 'failed');
+    assert.ok(findCheck(result, 'theme_fonts').detail.includes('woff2'));
+  } finally {
+    await closeServer(missing.server);
+  }
+
+  const absoluteSheetFixture = makeFixture({ absoluteFontSheet: true });
+  const absolute = await startFixtureServer(absoluteSheetFixture.files, { prefix: '/menav/' });
+  try {
+    const { code, result } = await runVerify([
+      '--url',
+      `http://127.0.0.1:${absolute.port}/menav/`,
+      '--json',
+      '--no-browser',
+    ]);
+    assert.equal(code, 6);
+    assert.equal(findCheck(result, 'theme_fonts').status, 'failed');
+    assert.ok(findCheck(result, 'theme_fonts').detail.includes('未保留子路径'));
+  } finally {
+    await closeServer(absolute.server);
+  }
+
+  const systemFontFixture = makeFixture({ omitFonts: true });
+  const system = await startFixtureServer(systemFontFixture.files);
+  try {
+    const { code, result } = await runVerify([
+      '--url',
+      `http://127.0.0.1:${system.port}/`,
+      '--json',
+      '--no-browser',
+    ]);
+    assert.equal(code, 0);
+    assert.equal(findCheck(result, 'theme_fonts').status, 'skipped');
+  } finally {
+    await closeServer(system.server);
+  }
 });
 
 test('verify：索引内容版本算法与构建侧一致', () => {

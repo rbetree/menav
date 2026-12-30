@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
 import { createLogger, isVerbose, startTimer } from '../src/lib/logging/logger.ts';
@@ -16,6 +17,8 @@ const SEARCH_INDEX_REFERENCE = DEFAULT_SEARCH_INDEX_URL;
 const SEARCH_INDEX_CONFIG_KEY = 'searchIndexUrl';
 const SEARCH_INDEX_CONFIG_REFERENCE = `"${SEARCH_INDEX_CONFIG_KEY}":"${DEFAULT_SEARCH_INDEX_URL}`;
 const BUILD_RECORD_FILE = 'build-record.json';
+const BUILD_MANIFEST_FILE = 'menav-build.json';
+const BUILD_ID_LENGTH = 12;
 
 type StaticAssetVersions = {
   searchIndex: string;
@@ -87,6 +90,65 @@ function writeBuildRecord(distDir: string, builtAt = new Date().toISOString()): 
   fs.writeFileSync(path.join(distDir, BUILD_RECORD_FILE), JSON.stringify({ builtAt }) + '\n');
 }
 
+function readGitHead(repoRoot: string): string | null {
+  const result = spawnSync('git', ['rev-parse', 'HEAD'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  const stdout =
+    result.status === 0
+      ? String(result.stdout || '')
+          .trim()
+          .toLowerCase()
+      : '';
+  if (/^[0-9a-f]{40}$/.test(stdout)) return stdout;
+  const envSha = String(process.env.GITHUB_SHA || '')
+    .trim()
+    .toLowerCase();
+  return /^[0-9a-f]{40}$/.test(envSha) ? envSha : null;
+}
+
+function readPackageVersion(repoRoot: string): string {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+    return typeof parsed.version === 'string' && parsed.version ? parsed.version : '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
+type BuildManifestInput = {
+  version: string;
+  commit: string | null;
+  indexVersion: string;
+};
+
+type BuildManifest = BuildManifestInput & {
+  schemaVersion: 1;
+  buildId: string;
+};
+
+function computeBuildId(input: BuildManifestInput): string {
+  return createHash('sha256')
+    .update(`${input.version}\n${input.commit || 'no-git'}\n${input.indexVersion}`)
+    .digest('hex')
+    .slice(0, BUILD_ID_LENGTH);
+}
+
+// 公开清单只含构建标识与版本信息，供部署核验，不放账号、路径或私有内容
+function writeBuildManifest(distDir: string, input: BuildManifestInput): BuildManifest {
+  const manifest: BuildManifest = {
+    schemaVersion: 1,
+    buildId: computeBuildId(input),
+    version: input.version,
+    commit: input.commit,
+    indexVersion: input.indexVersion,
+  };
+  fs.writeFileSync(path.join(distDir, BUILD_MANIFEST_FILE), `${JSON.stringify(manifest)}\n`);
+  return manifest;
+}
+
 function versionStaticAssets(distDir: string): StaticAssetVersions {
   const searchIndexPath = path.join(distDir, SEARCH_INDEX_FILE_NAME);
   const runtimePath = path.join(distDir, 'script.js');
@@ -155,6 +217,11 @@ function main() {
   const versions = versionStaticAssets(distDir);
   // 最新构建时间写入独立记录，不随缓存的搜索索引复用
   writeBuildRecord(distDir);
+  writeBuildManifest(distDir, {
+    version: readPackageVersion(repoRoot),
+    commit: readGitHead(repoRoot),
+    indexVersion: versions.searchIndex,
+  });
 
   log.ok('完成', { ms: elapsedMs(), ...versions });
 }
@@ -171,8 +238,13 @@ if (require.main === module) {
 }
 
 module.exports = {
+  BUILD_MANIFEST_FILE,
   BUILD_RECORD_FILE,
+  computeBuildId,
   hashFile,
+  readGitHead,
+  readPackageVersion,
   versionStaticAssets,
+  writeBuildManifest,
   writeBuildRecord,
 };

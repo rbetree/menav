@@ -6,8 +6,11 @@ const os = require('node:os');
 const path = require('node:path');
 
 const {
+  BUILD_MANIFEST_FILE,
   BUILD_RECORD_FILE,
+  computeBuildId,
   versionStaticAssets,
+  writeBuildManifest,
   writeBuildRecord,
 } = require('../scripts/version-static-assets.ts');
 const { computeSearchIndexContentVersion } = require('../src/lib/search-index/index.ts');
@@ -186,6 +189,7 @@ test('静态资源版本化：构建流水线与最终审计均接入版本化',
   );
   assert.ok(auditFinal.includes('auditStaticAssetVersioning'));
   assert.ok(auditFinal.includes('auditBuildRecord'));
+  assert.ok(auditFinal.includes('auditBuildManifest'));
   assert.ok(auditFinal.includes("'./script.js?v='"));
   assert.ok(auditFinal.includes('"searchIndexUrl":"./search-index.json?v='));
 });
@@ -195,6 +199,37 @@ test('静态资源版本化：缺少构建产物时失败', () => {
   try {
     fs.rmSync(path.join(distDir, 'assets', 'style.css'));
     assert.throws(() => versionStaticAssets(distDir), /assets[\\/]style\.css/);
+  } finally {
+    fs.rmSync(distDir, { recursive: true, force: true });
+  }
+});
+
+test('静态资源版本化：版本清单只含构建标识与版本信息', () => {
+  const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'menav-build-manifest-'));
+  try {
+    const input = {
+      version: '2.0.0',
+      commit: 'a'.repeat(40),
+      indexVersion: '0123456789',
+    };
+    const manifest = writeBuildManifest(distDir, input);
+    const written = JSON.parse(fs.readFileSync(path.join(distDir, BUILD_MANIFEST_FILE), 'utf8'));
+    assert.deepEqual(written, manifest);
+    assert.deepEqual(Object.keys(written).sort(), [
+      'buildId',
+      'commit',
+      'indexVersion',
+      'schemaVersion',
+      'version',
+    ]);
+    assert.equal(written.schemaVersion, 1);
+    assert.equal(written.buildId, computeBuildId(input));
+    assert.match(written.buildId, /^[0-9a-f]{12}$/);
+    assert.equal(written.commit, input.commit);
+
+    const noGit = writeBuildManifest(distDir, { ...input, commit: null });
+    assert.equal(noGit.commit, null);
+    assert.notEqual(noGit.buildId, manifest.buildId);
   } finally {
     fs.rmSync(distDir, { recursive: true, force: true });
   }

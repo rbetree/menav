@@ -13,14 +13,22 @@ const CHECK_ORDER = [
   'page',
   'search_index',
   'index_version',
+  'build_manifest',
   'search',
   'subpath_assets',
+  'theme_fonts',
   'browser',
 ];
 const RUNTIME_CONFIG_PATTERN =
   /<script[^>]*\bid=["']menav-runtime-config["'][^>]*>([\s\S]*?)<\/script>/i;
 const ASSET_REF_PATTERN = /(?:href|src)\s*=\s*["']([^"']+)["']/gi;
+const LINK_TAG_PATTERN = /<link\b[^>]*>/gi;
+const ATTR_PATTERN = /\b([a-zA-Z-]+)\s*=\s*["']([^"']*)["']/g;
+const CSS_URL_PATTERN = /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi;
+const BUILD_MANIFEST_FILE = 'menav-build.json';
+const FONT_EXTENSION_PATTERN = /\.(?:woff2?|ttf|otf|eot)(?:[?#]|$)/i;
 const MAX_ASSET_CHECKS = 40;
+const MAX_FONT_CHECKS = 3;
 
 // 与 src/lib/search-index 的内容字段和序列化顺序一致，用于核对索引地址的 ?v= 是否对应实际内容
 const SEARCH_INDEX_CONTENT_FIELDS = [
@@ -127,6 +135,50 @@ function extractAssetRefs(html) {
   return [...refs];
 }
 
+function extractStylesheetHrefs(html) {
+  const hrefs = [];
+  let tagMatch;
+  LINK_TAG_PATTERN.lastIndex = 0;
+  while ((tagMatch = LINK_TAG_PATTERN.exec(html))) {
+    const attrs = {};
+    let attrMatch;
+    ATTR_PATTERN.lastIndex = 0;
+    while ((attrMatch = ATTR_PATTERN.exec(tagMatch[0]))) {
+      attrs[String(attrMatch[1]).toLowerCase()] = String(attrMatch[2]).trim();
+    }
+    if (!attrs.href) continue;
+    if (!/\bstylesheet\b/i.test(attrs.rel || '')) continue;
+    hrefs.push(attrs.href);
+  }
+  return hrefs;
+}
+
+function extractCssUrls(css) {
+  const urls = new Set();
+  let match;
+  CSS_URL_PATTERN.lastIndex = 0;
+  while ((match = CSS_URL_PATTERN.exec(css))) {
+    const raw = String(match[2]).trim();
+    if (!raw || raw.startsWith('data:')) continue;
+    urls.add(raw);
+  }
+  return [...urls];
+}
+
+function commitMatches(actual, expected) {
+  if (typeof actual !== 'string' || typeof expected !== 'string') return false;
+  const left = actual.trim().toLowerCase();
+  const right = expected.trim().toLowerCase();
+  if (!left || !right) return false;
+  return left === right || left.startsWith(right) || right.startsWith(left);
+}
+
+function isDynamicManifest(manifest) {
+  const hasStaticFields =
+    typeof manifest.buildId === 'string' || typeof manifest.version === 'string';
+  return !hasStaticFields && ('publicationId' in manifest || 'revision' in manifest);
+}
+
 function itemMatchesQuery(item, needle) {
   if (!item || typeof item !== 'object') return false;
   return ['title', 'description', 'url', 'searchText'].some(
@@ -175,6 +227,7 @@ async function verifySite(config, deps = {}) {
   const checks = [];
   let homepageOk = false;
   let timedOut = false;
+  let manifest = null;
 
   const add = (name, status, detail) => {
     const entry = { name, status };
@@ -244,7 +297,7 @@ async function verifySite(config, deps = {}) {
     }
 
     const result = createResult(fields);
-    return { result, exitCode: exitCodeForStatus(status) };
+    return { result, exitCode: exitCodeForStatus(status), manifest };
   };
 
   if (typeof fetchImpl !== 'function') {
@@ -413,6 +466,103 @@ async function verifySite(config, deps = {}) {
     }
   }
 
+  {
+    const manifestUrl = new URL(BUILD_MANIFEST_FILE, baseUrl.href);
+    if (!manifestUrl.pathname.startsWith(baseUrl.pathname)) {
+      add(
+        'build_manifest',
+        'failed',
+        `版本清单地址 ${manifestUrl.pathname} 未保留子路径 ${baseUrl.pathname}`
+      );
+    } else {
+      const manifestResponse = await fetchWithTimeout(
+        fetchImpl,
+        manifestUrl.href,
+        config.timeoutMs
+      );
+      if (!manifestResponse.ok) {
+        add(
+          'build_manifest',
+          manifestResponse.timeout ? 'timeout' : 'failed',
+          manifestResponse.timeout
+            ? '版本清单请求超时'
+            : `版本清单请求失败：${manifestResponse.message}`
+        );
+      } else if (manifestResponse.status === 404) {
+        add('build_manifest', 'failed', '缺少 menav-build.json 版本清单');
+      } else if (manifestResponse.status !== 200) {
+        add('build_manifest', 'failed', `版本清单返回 HTTP ${manifestResponse.status}`);
+      } else {
+        let parsedManifest = null;
+        try {
+          parsedManifest = JSON.parse(manifestResponse.text);
+        } catch {
+          parsedManifest = null;
+        }
+        if (
+          !parsedManifest ||
+          typeof parsedManifest !== 'object' ||
+          Array.isArray(parsedManifest)
+        ) {
+          add('build_manifest', 'failed', '版本清单不是有效 JSON 对象');
+        } else if (isDynamicManifest(parsedManifest)) {
+          add('build_manifest', 'skipped', '动态后台版本标记，由 backend:verify 核对');
+        } else {
+          manifest = parsedManifest;
+          const problems = [];
+          if (manifest.schemaVersion !== 1) {
+            problems.push(`schemaVersion 应为 1，实际 ${String(manifest.schemaVersion)}`);
+          }
+          if (typeof manifest.buildId !== 'string' || !manifest.buildId.trim()) {
+            problems.push('缺少 buildId');
+          }
+          if (
+            typeof manifest.version !== 'string' ||
+            manifest.version !== String(runtimeConfig.version)
+          ) {
+            problems.push(
+              `version 为 ${String(manifest.version)}，页面版本为 ${String(runtimeConfig.version)}`
+            );
+          }
+          if (
+            manifest.commit !== null &&
+            manifest.commit !== undefined &&
+            !(typeof manifest.commit === 'string' && /^[0-9a-f]{40}$/i.test(manifest.commit))
+          ) {
+            problems.push('commit 格式无效');
+          }
+          if (config.expectCommit && !commitMatches(manifest.commit, config.expectCommit)) {
+            problems.push(`期望提交 ${config.expectCommit}，清单提交 ${String(manifest.commit)}`);
+          }
+          if (typeof manifest.indexVersion !== 'string' || !manifest.indexVersion.trim()) {
+            problems.push('缺少 indexVersion');
+          } else if (index) {
+            const computed = computeIndexContentVersion(index);
+            if (manifest.indexVersion !== computed) {
+              problems.push(
+                `indexVersion ${manifest.indexVersion} 与索引内容版本 ${computed} 不一致`
+              );
+            }
+            if (config.expectIndexVersion && manifest.indexVersion !== config.expectIndexVersion) {
+              problems.push(
+                `期望索引版本 ${config.expectIndexVersion}，清单为 ${manifest.indexVersion}`
+              );
+            }
+          }
+          if (problems.length > 0) {
+            add('build_manifest', 'failed', problems.join('；'));
+          } else {
+            add(
+              'build_manifest',
+              'ok',
+              `构建 ${manifest.buildId}，版本 ${manifest.version}，提交 ${manifest.commit ? String(manifest.commit).slice(0, 12) : '未知'}，索引 ${manifest.indexVersion}`
+            );
+          }
+        }
+      }
+    }
+  }
+
   if (!index) {
     add('search', 'skipped', '搜索索引不可用');
   } else {
@@ -471,6 +621,114 @@ async function verifySite(config, deps = {}) {
       add('subpath_assets', 'ok', `${checked} 个本地资源均可访问且位于子路径 ${baseUrl.pathname}`);
   }
 
+  {
+    const stylesheets = extractStylesheetHrefs(home.text);
+    const localFontSheets = stylesheets.filter(
+      (href) => !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href) && /(?:^|\/)assets\/fonts\//i.test(href)
+    );
+    const externalFontSheets = stylesheets.filter((href) => /^https?:\/\//i.test(href));
+    if (localFontSheets.length === 0 && externalFontSheets.length === 0) {
+      add('theme_fonts', 'skipped', '站点未引用主题字体样式（使用系统字体或未配置）');
+    } else if (localFontSheets.length === 0) {
+      const hosts = [
+        ...new Set(
+          externalFontSheets.map((href) => {
+            try {
+              return new URL(href).host;
+            } catch {
+              return href;
+            }
+          })
+        ),
+      ];
+      add('theme_fonts', 'skipped', `主题字体使用外部样式（${hosts.join('、')}），未做离线核对`);
+    } else {
+      let failure = null;
+      let checked = 0;
+      let totalFonts = 0;
+      for (const sheetRef of localFontSheets) {
+        let sheetUrl;
+        try {
+          sheetUrl = new URL(sheetRef, baseUrl.href);
+        } catch {
+          failure = { status: 'failed', detail: `字体样式地址无效：${sheetRef}` };
+          break;
+        }
+        if (!sheetUrl.pathname.startsWith(baseUrl.pathname)) {
+          failure = {
+            status: 'failed',
+            detail: `字体样式 ${sheetRef} 解析到 ${sheetUrl.pathname}，未保留子路径 ${baseUrl.pathname}`,
+          };
+          break;
+        }
+        const sheetResponse = await fetchWithTimeout(fetchImpl, sheetUrl.href, config.timeoutMs);
+        if (!sheetResponse.ok) {
+          failure = sheetResponse.timeout
+            ? { status: 'timeout', detail: `字体样式 ${sheetRef} 请求超时` }
+            : {
+                status: 'failed',
+                detail: `字体样式 ${sheetRef} 请求失败：${sheetResponse.message}`,
+              };
+          break;
+        }
+        if (sheetResponse.status !== 200) {
+          failure = {
+            status: 'failed',
+            detail: `字体样式 ${sheetRef} 返回 HTTP ${sheetResponse.status}`,
+          };
+          break;
+        }
+        const fontUrls = extractCssUrls(sheetResponse.text).filter((url) =>
+          FONT_EXTENSION_PATTERN.test(url)
+        );
+        if (fontUrls.length === 0) {
+          failure = { status: 'failed', detail: `字体样式 ${sheetRef} 未引用字体文件` };
+          break;
+        }
+        totalFonts += fontUrls.length;
+        for (const fontRef of fontUrls.slice(0, MAX_FONT_CHECKS)) {
+          let fontUrl;
+          try {
+            fontUrl = new URL(fontRef, sheetUrl.href);
+          } catch {
+            failure = { status: 'failed', detail: `字体地址无效：${fontRef}` };
+            break;
+          }
+          if (!fontUrl.pathname.startsWith(baseUrl.pathname)) {
+            failure = {
+              status: 'failed',
+              detail: `字体 ${fontRef} 解析到 ${fontUrl.pathname}，未保留子路径 ${baseUrl.pathname}`,
+            };
+            break;
+          }
+          const fontResponse = await fetchWithTimeout(fetchImpl, fontUrl.href, config.timeoutMs);
+          if (!fontResponse.ok) {
+            failure = fontResponse.timeout
+              ? { status: 'timeout', detail: `字体 ${fontRef} 请求超时` }
+              : { status: 'failed', detail: `字体 ${fontRef} 请求失败：${fontResponse.message}` };
+            break;
+          }
+          if (fontResponse.status !== 200) {
+            failure = {
+              status: 'failed',
+              detail: `字体 ${fontRef} 返回 HTTP ${fontResponse.status}`,
+            };
+            break;
+          }
+          checked += 1;
+        }
+        if (failure) break;
+      }
+      if (failure) add('theme_fonts', failure.status, failure.detail);
+      else
+        add(
+          'theme_fonts',
+          'ok',
+          `已核对 ${checked} 个字体资源（共 ${totalFonts} 个，保留子路径 ${baseUrl.pathname}）`
+        );
+    }
+  }
+
   if (config.skipBrowser) {
     add('browser', 'skipped', '已通过 --no-browser 跳过浏览器验收');
   } else {
@@ -512,8 +770,12 @@ async function verifySite(config, deps = {}) {
 
 module.exports = {
   CHECK_ORDER,
+  BUILD_MANIFEST_FILE,
+  commitMatches,
   computeIndexContentVersion,
+  extractCssUrls,
   extractRuntimeConfig,
+  extractStylesheetHrefs,
   extractPageIds,
   hasPageStructure,
   normalizeBaseUrl,
