@@ -1,34 +1,34 @@
 # 书签导入指南
 
-## 目录
+> **先检查哪些链接可以公开。** 建议先在本地用一份 HTML 试导入，备份已有的 `config/user/pages/bookmarks.yml`，核对结果后把原始 HTML 移出仓库，再提交允许公开的配置。公开仓库推送过的原文件可能保留在 [Git 历史](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository) 中，后续删除无法消除这次公开。导航中的 `hidden` 只是界面不显示，页面数据仍在静态构建产物中，可以被直接访问或搜索。
 
-- [目录概述](#目录概述)
-- [书签导入功能](#书签导入功能)
-- [输入规则与失败处理](#输入规则与失败处理)
-- [导入结果文件](#导入结果文件)
-- [配置加载优先级（完全替换）](#配置加载优先级完全替换)
-- [MarksVault 扩展集成](#marksvault-扩展集成)
-- [书签导入流程](#书签导入流程)
-- [确定性输出](#确定性输出)
-- [支持的浏览器](#支持的浏览器)
-- [书签格式要求](#书签格式要求)
-- [文件处理机制](#文件处理机制)
-- [隐私与发布边界](#隐私与发布边界)
+## 本地试导
 
-## 目录概述
+**前置**：已完成依赖安装（`npm ci`）；浏览器导出的标准 HTML 书签文件；想保留的现有配置已备份。
 
-`bookmarks` 目录是 MeNav 项目中用于存放浏览器导出的书签文件的专用目录。该目录与书签导入功能直接关联，用于自动将浏览器书签转换为 MeNav 配置文件，从而快速生成个人导航站点。
+1. 备份已有书签页（首次导入可跳过）：
 
-## 书签导入功能
+   ```bash
+   cp config/user/pages/bookmarks.yml config/user/pages/bookmarks.backup.yml
+   ```
 
-书签导入功能允许用户：
+2. 把**一份** HTML 文件放到 `bookmarks/` 顶层，运行导入：
 
-- 从浏览器导出书签为 HTML 文件
-- 将书签文件放入 `bookmarks/` 目录
-- 通过自动处理将书签转换为网站配置
-- 无需手动编辑即可批量导入网站链接
+   ```bash
+   npm run import-bookmarks
+   ```
 
-这一功能极大简化了网站内容的初始设置过程，特别适合需要迁移大量书签的用户。
+   需要结果稳定、减少时间戳 diff 时，先设置环境变量再运行：bash 用 `MENAV_BOOKMARKS_DETERMINISTIC=1 npm run import-bookmarks`，PowerShell 先执行 `$env:MENAV_BOOKMARKS_DETERMINISTIC="1"` 再执行 `npm run import-bookmarks`。
+
+3. 查看本次结果 `dev/bookmark-import-result.json`（`status`、`input`、`counts`、`outputs`、`changedFiles`、`configInitialized`、`diagnostics`），再运行 `npm run config:doctor` 与 `npm run build` 检查 `dist/`。
+
+**成功标志**：结果文件 `status` 为 `succeeded`，`counts.valid` 大于 0，`config/user/pages/bookmarks.yml` 出现对应链接，`npm run build` 退出码为 0。
+
+**失败恢复**：`status` 为 `failed` 或退出码非零时，输入、旧书签 YAML、导航与 `config/user/` 均保持原状。按 `diagnostics` 中的修复步骤处理（见下方「输入规则与失败处理」），或恢复备份文件后重试。命令行默认保留 `bookmarks/` 中的原输入，确认无误后可自行删除。
+
+**撤销**：用备份覆盖回 `config/user/pages/bookmarks.yml`（以及 `site.yml` 的导航改动），或对已纳入 Git 的配置执行 `git checkout -- config/user/`。
+
+> **重要说明**：`npm run dev` 与 `npm run dev:offline` **不会**自动处理书签文件。必须先手动运行 `npm run import-bookmarks`，再预览。这与 GitHub Actions 的自动处理流程不同。
 
 ## 输入规则与失败处理
 
@@ -58,118 +58,44 @@ CLI 与 GitHub Actions 使用同一套输入判断规则：
 
 ## 配置加载优先级（完全替换）
 
-书签页配置同样遵循项目的“完全替换”策略：系统只会选择一套配置目录加载，不会把 `config/user/` 与 `config/_default/` 混合合并。
+书签页配置同样遵循完全替换策略：只选择一套配置目录加载，不把 `config/user/` 与 `config/_default/` 混合合并。
 
-- 若存在 `config/user/`：书签页配置应位于 `config/user/pages/bookmarks.yml`（通常由导入脚本生成）
+- 存在 `config/user/`：书签页配置位于 `config/user/pages/bookmarks.yml`（通常由导入脚本生成）
 - 否则：使用 `config/_default/pages/bookmarks.yml`（默认示例）
 
-> 提示：一旦创建 `config/user/`，`config/_default/` 会被完全忽略，因此不要指望从默认配置“兜底补齐缺失项”。
+> 一旦创建 `config/user/`，`config/_default/` 会被完全忽略，不会从默认配置兜底补齐缺失项。
 
 ## MarksVault 扩展集成
 
 [MarksVault](https://github.com/rbetree/MarksVault) 浏览器扩展可与 MeNav 集成，实现书签自动同步：
 
-> 它作为书签文件进入 MeNav 仓库的入口，负责把浏览器书签导出或推送为 HTML 文件，并放入仓库的 `bookmarks/` 目录；后续解析、配置生成和站点构建仍由 MeNav 完成。
+> 它作为书签文件进入 MeNav 仓库的入口，负责把浏览器书签导出或推送为 HTML 文件并放入仓库的 `bookmarks/` 目录；后续解析、配置生成和站点构建仍由 MeNav 完成。
 
-- **一键推送书签**：扩展将书签 HTML 文件推送到仓库的 `bookmarks/` 目录
-- **自动化处理**：GitHub Actions 检测到书签文件后自动运行导入脚本生成配置
-- **按结果清理**：仅在本次导入成功并通过结果校验后，才移除本次处理的那一份 HTML 文件；失败或并发变化时保留输入并停止提交
+- **一键推送书签**：扩展把书签 HTML 文件推送到仓库的 `bookmarks/` 目录。
+- **自动化处理**：GitHub Actions 检测到书签文件后自动运行导入脚本生成配置。
+- **按结果清理**：仅在本次导入成功并通过结果校验后，才移除本次处理的那一份 HTML 文件；失败或并发变化时保留输入并停止提交。
 
-## 书签导入流程
+## 支持的浏览器与格式要求
 
-完整的书签导入流程如下：
+支持 Chrome、Firefox、Edge、Safari 等导出的标准 HTML 书签文件：
 
-1. 在浏览器中导出书签为 HTML 文件
-2. 将导出的书签文件放入 `bookmarks` 目录（一次只放一份）
-3. 运行书签处理工具：
-   ```bash
-   npm run import-bookmarks
-   ```
-   - 若 `config/user/` 不存在，导入脚本会先把 `config/_default/` 复制到隔离目录生成完整候选配置，校验通过后才创建 `config/user/`（因为配置采用“完全替换”策略，需要完整配置才能正常生成站点）。
-     （可选）若希望生成结果保持确定性（便于版本管理，减少时间戳导致的无意义 diff）：
-   ```bash
-   MENAV_BOOKMARKS_DETERMINISTIC=1 npm run import-bookmarks
-   ```
-4. 系统自动解析书签文件内容
-5. 根据书签文件夹结构生成分类
-6. 生成配置文件保存到 `config/user/pages/bookmarks.yml`
-7. 构建网站应用新配置：
-   ```bash
-   npm run build
-   ```
-
-> **重要说明**：在本地开发中，`npm run dev` 命令**不会**自动处理书签文件。您必须先手动运行 `npm run import-bookmarks` 命令处理书签，然后再运行 `npm run dev` 查看效果。这与 GitHub Actions 中的自动处理流程不同，请务必注意。
->
-> 命令行导入默认**保留**原 HTML 文件。确认结果无误后可自行删除；GitHub Actions 会在成功消费后自动移除本次处理的输入文件。
-
-## 确定性输出
-
-默认情况下，导入脚本会在生成的 `bookmarks.yml` 顶部写入时间戳注释，导致每次导入都会产生 diff。
-
-若你希望生成结果尽量稳定（只有书签内容变化才产生 diff），可使用环境变量开启确定性输出：
-
-```bash
-MENAV_BOOKMARKS_DETERMINISTIC=1 npm run import-bookmarks
-```
-
-## 支持的浏览器
-
-MeNav 书签导入功能支持从以下浏览器导出的书签文件：
-
-- **Chrome** - 通过书签管理器导出
-- **Firefox** - 通过书签库导出
-- **Edge** - 通过收藏夹导出
-- **Safari** - 通过书签菜单导出
-- 其他支持标准 HTML 书签格式的浏览器
-
-## 书签格式要求
-
-导入的书签文件需满足以下要求：
-
-- 文件格式：HTML（标准网络书签格式）
-- 文件编码：UTF-8
-- 文件结构：包含 `<DL>`、`<DT>` 和 `<A>` 标签的标准书签结构
-- 文件大小：建议不超过 5MB（约数千个书签）
-- 支持处理位于文件夹内的书签
-- 支持处理不在任何文件夹内的根路径书签（自动归入"根目录书签"分类）
-- 空文件夹会被忽略；名称为空或 URL 为空的链接会被跳过并计入结果文件的 `skipped`
+- 文件格式：HTML，UTF-8 编码，包含 `<DL>`、`<DT>`、`<A>` 标签的标准书签结构。
+- 文件大小：建议不超过 5MB（约数千个书签）。
+- 支持文件夹内书签与根路径书签（自动归入「根目录书签」分类，位于所有分类之前，使用 `fas fa-star`）。
+- 空文件夹会被忽略；名称为空或 URL 为空的链接会被跳过并计入结果文件的 `skipped`。
 
 ## 文件处理机制
 
-书签处理器 (`src/bookmark-processor.ts`) 对书签文件进行以下处理：
+书签处理器（`src/bookmark-processor.ts`）与 `src/lib/bookmarks/` 模块完成以下处理：
 
-1. **解析文件结构**：
-   - 读取书签 HTML 文件
-   - 解析 DOM 结构获取书签层次
-   - 提取文件夹和链接信息
-
-2. **分类提取**：
-   - 将书签文件夹转换为网站分类
-   - 提取链接URL、标题和添加日期
-
-3. **根路径书签处理**：
-   - **自动分类**：根路径书签会被自动归入名为"根目录书签"的特殊分类
-   - **显示位置**：该分类始终位于所有其他分类之前（第一位）
-   - **图标标识**：使用星标图标（fas fa-star）
-   - **条件生成**：只有存在根路径书签时才会创建该分类
-   - **自动映射**：根路径书签同样支持基于URL的自动图标映射功能
-
-4. **图标分配**：
-   - 根据URL自动匹配合适的 Font Awesome 图标
-   - 为每个链接和分类分配图标
-   - 当 `icons.mode: favicon` 时，页面通常会优先显示站点 favicon；配置里的 `icon` 主要用于回退显示或在 `icons.mode: manual` 时使用（详见 [配置指南](configuration.md)）
-
-5. **配置生成**：
-   - 创建符合 MeNav 配置格式的 YAML 文件
-   - 按层级组织分类和链接
-   - 应用自动生成的元数据
-
-将书签放入 `bookmarks/` 后，您可以立即利用 MeNav 的书签处理功能，快速将书签转化为个性化导航站点。
+1. **解析文件结构**：读取书签 HTML，解析层次并提取文件夹与链接。
+2. **分类提取**：把书签文件夹转换为网站分类，提取 URL、标题与添加日期。
+3. **图标分配**：按 URL 自动匹配 Font Awesome 图标；`icons.mode: favicon` 时页面通常优先显示站点 favicon，配置里的 `icon` 用于回退或 `manual` 模式（见 [配置指南](configuration.md#外部请求与隐私)）。
+4. **配置生成**：生成符合 MeNav 格式的 YAML，按层级组织分类与链接，写入 `config/user/pages/bookmarks.yml` 并在需要时补入 `navigation` 的 `bookmarks` 项。
 
 ## 隐私与发布边界
 
-- **Git 历史仍可能保留已删除的 HTML**：工作流只从当前提交中移除已处理的输入文件，之前的提交历史中仍能找到原始 HTML。不要用“删除文件”来撤回已经推送过的敏感书签。
-- **隐藏条目不等同于访问控制**：导航中的 `hidden` 只是界面不显示，页面数据仍在静态构建产物中，可以被直接访问或搜索。敏感书签应留在公开仓库与构建之外。
+- **Git 历史仍可能保留已删除的 HTML**：工作流只从当前提交中移除已处理的输入文件，之前的提交历史中仍能找到原始 HTML。不要用「删除文件」来撤回已经推送过的敏感书签。
+- **隐藏条目不等同于访问控制**：`hidden` 只是界面不显示，页面数据仍在静态构建产物中，可以被直接访问或搜索。敏感书签应留在公开仓库与构建之外。
 - **外部 favicon 可能暴露域名**：`icons.mode: favicon` 会向 favicon 服务请求图标，可能把书签域名发送给第三方；敏感站点可改用 `icons.mode: manual` 或先移除相关条目。
 - **敏感书签先本地筛选**：推送到公开仓库前，先在本地导出、筛选并删除不希望公开的条目，再放入 `bookmarks/` 并运行导入确认结果。
-- 后续差异预览与导出回读能力（T13）可继续复用本结果定义，用于发布前核对将公开的内容。

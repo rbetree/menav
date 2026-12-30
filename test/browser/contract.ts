@@ -1590,6 +1590,50 @@ async function runSearchKeyboardContract(browser, baseUrl) {
   }
 }
 
+// 对应 README「先在本地试用」：默认示例输入 zhihu 命中知乎，书签页可直接打开
+async function runReadmeDemoContract(browser, baseUrl) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await openPage(page, baseUrl, '/');
+    await page.focus('#search');
+    await page.fill('#search', 'zhihu');
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll('#search-results .site-card')].some((node) =>
+          (node.textContent || '').includes('知乎')
+        ),
+      null,
+      { timeout: 10000 }
+    );
+
+    const hit = await page.evaluate(() => {
+      const card = [...document.querySelectorAll('#search-results .site-card')].find((node) =>
+        (node.textContent || '').includes('知乎')
+      );
+      return {
+        href: card?.getAttribute('href') || '',
+        title: card?.querySelector('h3')?.textContent?.trim() || '',
+      };
+    });
+    assert.ok(
+      hit.href.includes('zhihu.com'),
+      `README 示例 zhihu 应命中知乎链接：${JSON.stringify(hit)}`
+    );
+    assert.equal(hit.title, '知乎');
+
+    await openPage(page, baseUrl, '/?page=bookmarks');
+    await waitForRouteState(page, { pageId: 'bookmarks' });
+    assert.equal(
+      await page.evaluate(() => document.querySelector('.page.active')?.id || ''),
+      'bookmarks',
+      'README 提到的书签页应可直接打开'
+    );
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   const elapsedMs = startTimer();
   const repoRoot = path.resolve(__dirname, '..', '..');
@@ -1633,6 +1677,7 @@ async function main() {
     await runSearchStaleQueryContract(browser, baseUrl);
     await runSearchHighlightContract(browser, baseUrl);
     await runSearchKeyboardContract(browser, baseUrl);
+    await runReadmeDemoContract(browser, baseUrl);
     await assertNoConsoleErrors(messages);
 
     log.ok('完成', { ms: elapsedMs(), url: baseUrl });

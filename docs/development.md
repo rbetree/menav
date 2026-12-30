@@ -1,5 +1,25 @@
 # 开发与架构说明
 
+## 目录结构
+
+```text
+menav/
+├── src/          # Astro 页面/组件、数据准备、书签处理、前端脚本
+├── scripts/      # 构建、开发、同步、检查与后端工具脚本
+├── config/       # 模块化配置（_default 默认示例、templates/minimal 最小模板、user 用户配置）
+├── content/      # Markdown 内容页
+├── assets/       # 静态资源与样式源文件
+├── bookmarks/    # 书签导入入口
+├── workers/      # Cloudflare 动态后端（可选）
+├── admin/        # 动态后端管理台静态资源
+├── test/         # 单元与浏览器契约测试
+├── docker/       # Docker 部署文件
+├── licenses/     # 第三方组件许可证说明
+├── docs/         # 文档中心
+├── dist/         # 静态站构建产物
+└── dist-node/    # Node 库构建产物
+```
+
 ## 架构概述
 
 MeNav 现在使用 Astro 负责静态页面渲染，继续保留原有 YAML 配置与 vanilla JS 运行时。构建目标仍是单页导航站：`dist/index.html` 首屏只包含初始活动页和搜索结果页的 `.page` 容器，其余导航页以 `<template data-page-template="<id>">` 输出，运行时通过 `?page=<id>` 切换并在首次访问时克隆。
@@ -16,9 +36,9 @@ Astro 现代化迁移已完成；以下是重构后的核心边界：
 - `src/bookmark-processor.ts`：浏览器书签导入 CLI，负责选择 HTML 文件、调用书签模块、写入书签页并补充导航。
 - `src/lib/config/init.ts`：用户配置初始化，供 `npm run init-config` 和书签导入复用。
 
-## 构建流程
+## 命令清单
 
-常用命令保持不变：
+日常开发与检查命令（完整清单以 `package.json` 的 `scripts` 为准）：
 
 ```bash
 npm run dev
@@ -33,6 +53,31 @@ npm run check:fast
 npm run check:browser
 npm run test:browser
 ```
+
+| 命令                                              | 用途                                                                          |
+| ------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `npm run dev`                                     | 刷新 RSS/GitHub 缓存、构建并启动本地静态服务（默认 `http://localhost:5173`）  |
+| `npm run dev:offline`                             | 跳过外部同步，使用现有缓存构建并启动本地服务                                  |
+| `npm run dev:astro`                               | Astro 开发服务器，组件热更新                                                  |
+| `npm run init-config`                             | 初始化 `config/user/`（`--template minimal` 为新站最小模板），已有目录不覆盖  |
+| `npm run config:doctor`                           | 只读配置诊断，给出文件、字段与最小修复片段                                    |
+| `npm run generate`                                | 与 `npm run build` 相同的离线静态构建入口                                     |
+| `npm run build`                                   | 离线构建静态产物到 `dist/`                                                    |
+| `npm run sync`                                    | 刷新 RSS、projects 仓库统计与贡献热力图缓存到 `dev/`                          |
+| `npm run sync-articles` / `sync-projects`         | 单独刷新对应缓存                                                              |
+| `npm run import-bookmarks`                        | 导入 `bookmarks/` 中唯一一份 HTML 书签                                        |
+| `npm run check`                                   | 等同于 `npm run check:fast`：lint、单元测试、构建、最终审计、库构建与类型检查 |
+| `npm run check:browser`                           | 先构建再运行真实浏览器契约测试（需先安装 Playwright Chromium）                |
+| `npm run test:browser`                            | 仅运行 `scripts/test-browser.ts` 启动的 `test/browser/contract.ts` 浏览器契约 |
+| `npm run test` / `npm run lint`                   | 单元测试 / 语法与 Astro 检查                                                  |
+| `npm run format` / `npm run format:check:changed` | 格式化 / 仅检查改动文件格式                                                   |
+| `npm run poster`                                  | 复拍 README 明暗海报到 `poster-out/`，`-- --write` 写入 `docs/images/`        |
+| `npm run sync:rehearsal`                          | 个人仓库同步演练，见 [同步演练](sync-rehearsal.md)                            |
+| `npm run backend:*` / `pages:*`                   | 动态后台与 Cloudflare Pages 相关脚本，见 [动态后台手册](backend.md)           |
+
+`npm run check` 会运行 `scripts/audit-final.ts`：除产物、样式分层与依赖方向外，还检查文档中的相对链接、锚点、README 海报图片、命令是否存在于 `package.json`，以及公开文档是否混入本机路径或私人仓库信息。文档冒烟检查只读取本地文件，不访问网络，在 CI 的 `npm run check` 中重跑。
+
+## 构建流程
 
 流程摘要：
 
