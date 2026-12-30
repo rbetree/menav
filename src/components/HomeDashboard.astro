@@ -25,7 +25,21 @@ const { page = {} } = Astro.props;
   </div>
 
   <div class="dashboard-stats">
-    <div class="dashboard-panel">
+    <button
+      type="button"
+      class="todo-summary-toggle"
+      id="todo-summary-toggle"
+      aria-expanded="true"
+      aria-controls="todo-panel"
+    >
+      <span class="todo-summary-icon" aria-hidden="true"><span class="fas fa-bars"></span></span>
+      <span class="todo-summary-text" id="todo-summary-text">待办</span>
+      <span class="todo-summary-chevron" aria-hidden="true">
+        <span class="fas fa-chevron-down"></span>
+      </span>
+    </button>
+
+    <div class="dashboard-panel" id="todo-panel">
       <div class="panel-sidebar">
         <div class="panel-static-icon">
           <span class="fas fa-bars"></span>
@@ -109,7 +123,40 @@ const { page = {} } = Astro.props;
       init: function () {
         this.load();
         this.bindInputEvents();
+        this.initTodoSummary();
         this.render();
+      },
+
+      // 手机首屏默认只显示待办摘要，桌面保持完整仪表盘
+      initTodoSummary: function () {
+        var self = this;
+        var toggle = document.getElementById('todo-summary-toggle');
+        var stats = document.querySelector('.dashboard-stats');
+        if (!toggle || !stats) return;
+        this.todoSummaryToggle = toggle;
+        this.todoStats = stats;
+        this.todoUserToggled = false;
+        this.todoCollapsed = window.innerWidth <= 768;
+        toggle.addEventListener('click', function () {
+          self.todoUserToggled = true;
+          self.setTodoCollapsed(!self.todoCollapsed);
+        });
+        this.setTodoCollapsed(this.todoCollapsed);
+        window.addEventListener('resize', function () {
+          if (window.innerWidth > 768) {
+            self.setTodoCollapsed(false);
+            return;
+          }
+          if (!self.todoUserToggled) self.setTodoCollapsed(true);
+        });
+      },
+
+      setTodoCollapsed: function (collapsed) {
+        this.todoCollapsed = Boolean(collapsed);
+        if (this.todoStats) this.todoStats.classList.toggle('todo-collapsed', this.todoCollapsed);
+        if (this.todoSummaryToggle) {
+          this.todoSummaryToggle.setAttribute('aria-expanded', String(!this.todoCollapsed));
+        }
       },
 
       bindInputEvents: function () {
@@ -221,6 +268,16 @@ const { page = {} } = Astro.props;
       render: function () {
         var container = document.getElementById('todo-list');
         if (!container) return;
+        var summaryEl = document.getElementById('todo-summary-text');
+        if (summaryEl) {
+          var doneCount = this.todos.filter(function (todo) {
+            return todo.done;
+          }).length;
+          summaryEl.textContent =
+            this.todos.length === 0
+              ? '待办 0 项'
+              : '待办 ' + this.todos.length + ' 项 · ' + doneCount + ' 项已完成';
+        }
         if (this.todos.length === 0) {
           container.innerHTML = '<div class="empty-todo-hint">暂无任务。</div>';
           return;

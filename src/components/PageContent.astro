@@ -7,6 +7,7 @@ import SiteCard from './SiteCard.astro';
 import type { PageData } from '../types/page';
 import type { RenderContext } from '../types/render';
 import { DEFAULT_RENDER_CONTEXT } from '../lib/view-data/render-context.ts';
+import { orderHomeCategories, pageHasCards } from '../lib/view-data/page-content.ts';
 
 interface Props {
   page?: PageData;
@@ -20,6 +21,8 @@ const navigation = Array.isArray(page.navigation) ? page.navigation : [];
 const articlesItems = Array.isArray(page.articlesItems) ? page.articlesItems : [];
 const articlesCategories = Array.isArray(page.articlesCategories) ? page.articlesCategories : [];
 const articleCards = articlesCategories.flatMap((category) => category.cards || []);
+const pageCategories = page.isHome ? orderHomeCategories(categories) : categories;
+const hasBookmarkCards = pageHasCards(categories);
 ---
 
 {
@@ -166,10 +169,30 @@ const articleCards = articlesCategories.flatMap((category) => category.cards || 
         categories.map((category) => <Category category={category} renderContext={renderContext} />)
       )}
     </div>
+  ) : templateName === 'bookmarks' ? (
+    <div class:list={['page-template', `page-template-${page.pageId}`]}>
+      {page.isHome ? <HomeDashboard page={page} /> : <PageHeader page={page} />}
+      {hasBookmarkCards ? (
+        pageCategories.map((category) => (
+          <Category category={category} renderContext={renderContext} />
+        ))
+      ) : (
+        <section class="category empty-bookmarks" aria-labelledby="empty-bookmarks-title">
+          <h2 id="empty-bookmarks-title">还没有书签</h2>
+          <p>
+            在本地导入浏览器导出的书签 HTML：把文件放到项目根目录的 <code>bookmarks/</code>
+            目录，运行 <code>npm run import-bookmarks</code>，再重新构建站点。
+          </p>
+          <p>
+            也可以直接编辑 <code>config/user/pages/bookmarks.yml</code> 添加分类和站点。
+          </p>
+        </section>
+      )}
+    </div>
   ) : (
     <div class:list={['page-template', `page-template-${page.pageId}`]}>
       {page.isHome ? <HomeDashboard page={page} /> : <PageHeader page={page} />}
-      {categories.map((category) => (
+      {pageCategories.map((category) => (
         <Category category={category} renderContext={renderContext} />
       ))}
     </div>

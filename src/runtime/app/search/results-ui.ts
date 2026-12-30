@@ -88,15 +88,18 @@ function showSearchResults(options: SearchResultsUiOptions): void {
 
       const subtitle = searchResultsPageElement.querySelector('.subtitle');
       if (subtitle) {
+        const cacheNote = status === 'cached' ? '（正在使用已缓存的搜索索引）' : '';
         if (hasResults) {
           subtitle.textContent =
-            totalMatches > matchedItems.length
+            (totalMatches > matchedItems.length
               ? `共找到 ${formatMatchCount(totalMatches)} 条，先显示 ${formatMatchCount(matchedItems.length)} 条`
-              : `共找到 ${formatMatchCount(totalMatches)} 条匹配项`;
+              : `共找到 ${formatMatchCount(totalMatches)} 条匹配项`) + cacheNote;
         } else if (status === 'loading') {
           subtitle.textContent = '搜索索引加载中，请稍后再试';
         } else if (status === 'failed') {
           subtitle.textContent = '搜索索引加载失败，请点击重试';
+        } else if (status === 'cached') {
+          subtitle.textContent = '未找到匹配的结果' + cacheNote;
         } else {
           subtitle.textContent = '未找到匹配的结果';
         }
@@ -106,7 +109,7 @@ function showSearchResults(options: SearchResultsUiOptions): void {
         SELECTORS.searchRetryButton
       );
       if (retryButton) {
-        retryButton.hidden = status !== 'failed';
+        retryButton.hidden = status !== 'failed' && status !== 'cached';
       }
 
       searchBoxElement.classList.toggle('has-results', hasResults);

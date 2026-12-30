@@ -171,6 +171,11 @@ html.light-theme .dashboard-clock-card {
   min-height: 300px;
 }
 
+/* 移动端待办摘要按钮：桌面隐藏，保持原仪表盘布局 */
+.todo-summary-toggle {
+  display: none;
+}
+
 .dashboard-panel {
   background-color: var(--card-bg-gradient-1);
   border: 1px solid var(--border-color);
@@ -370,14 +375,121 @@ html.light-theme .dashboard-panel {
 /* Light Mode Overrides for Specific Dashboard Colors if needed */
 
 @media (max-width: 768px) {
-  /* 移动端只隐藏时钟卡片，Todo 面板保留在单列布局下方 */
+  /* 移动端压缩首页顶部，让置顶分类尽早出现在首屏 */
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-sm);
+    margin-bottom: var(--spacing-md);
+  }
+
+  .dashboard-intro,
+  .dashboard-stats {
+    min-width: 0;
+  }
+
+  /* 紧凑时钟：单行展示问候、日期与时间 */
   .dashboard-clock-card {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-sm);
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-md);
+    box-shadow: none;
+    flex: 0 0 auto;
+  }
+
+  .clock-header {
+    align-items: center;
+    gap: var(--spacing-sm);
+    flex: 1;
+    min-width: 0;
+  }
+
+  .clock-meta {
+    flex-direction: row;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+
+  .clock-greeting {
+    margin-bottom: 0;
+    font-size: 0.75rem;
+  }
+
+  .clock-date {
+    font-size: 0.85rem;
+  }
+
+  .clock-week {
     display: none;
   }
 
-  /* 手机首屏空间有限，压缩 Todo 面板并让分类更早出现 */
+  .clock-main {
+    align-self: center;
+    flex: 0 0 auto;
+  }
+
+  .clock-time {
+    font-size: 1.25rem;
+  }
+
   .dashboard-stats {
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-sm);
+  }
+
+  .todo-summary-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.55rem 0.85rem;
+    background-color: var(--card-bg-gradient-1);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    color: var(--text-color);
+    font: inherit;
+    font-size: 0.9rem;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: 2px 2px 0 0 var(--dashboard-block-shadow-dark);
+  }
+
+  html.light-theme .todo-summary-toggle {
+    box-shadow: 2px 2px 0 0 var(--dashboard-block-shadow-light);
+  }
+
+  .todo-summary-icon,
+  .todo-summary-chevron {
+    display: inline-flex;
+    color: var(--text-muted);
+  }
+
+  .todo-summary-text {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .todo-summary-chevron {
+    transition: transform var(--transition-fast);
+  }
+
+  .todo-summary-toggle[aria-expanded='true'] .todo-summary-chevron {
+    transform: rotate(180deg);
+  }
+
+  .dashboard-stats.todo-collapsed .dashboard-panel {
+    display: none;
   }
 
   .dashboard-panel {
@@ -387,18 +499,23 @@ html.light-theme .dashboard-panel {
   /* 调整移动端首页欢迎语布局 */
   .dashboard-intro {
     height: auto;
-    gap: 0;
-    margin-bottom: var(--spacing-md);
+    gap: var(--spacing-sm);
+    margin-bottom: 0;
   }
 
   /* 适当减小欢迎语字号 */
   .welcome-title {
-    font-size: 2.5rem;
-    padding-left: 1rem;
+    font-size: 1.5rem;
+    line-height: 1.1;
+    padding-left: 0;
+    overflow-wrap: anywhere;
   }
 
   .welcome-subtitle {
-    padding-left: 1rem;
-    margin-top: 0.5rem;
+    padding-left: 0;
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    overflow-wrap: anywhere;
   }
 }

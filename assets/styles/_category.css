@@ -392,6 +392,33 @@ button.group-toggle-btn:focus-visible .toggle-icon {
   font-size: 0.9rem;
 }
 
+/* 无收藏时的本地导入引导 */
+.empty-bookmarks h2 {
+  font-size: 1.2rem;
+  color: var(--text-bright);
+  margin-bottom: 0.75rem;
+}
+
+.empty-bookmarks p {
+  color: var(--text-color);
+  line-height: 1.6;
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.empty-bookmarks p:last-child {
+  margin-bottom: 0;
+}
+
+.empty-bookmarks code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-sm);
+  background-color: var(--neutral-code-bg);
+  color: var(--text-bright);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
 /* 子容器样式 */
 .subcategories-container,
 .groups-container {
