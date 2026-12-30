@@ -3,8 +3,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const RESULT_SCHEMA_VERSION = 1;
-const DEFAULT_RESULT_FILE = 'dev/bookmark-import-result.json';
+// 结果定义与本地可视化预览共用同一份 JSON，避免两处维护版本号与字段名。
+const resultSchema = require('./result-schema.json');
+
+const RESULT_SCHEMA_VERSION = resultSchema.schemaVersion;
+const DEFAULT_RESULT_FILE = resultSchema.defaultResultFile;
 const ALLOWED_EXISTING_CHANGED_FILES = ['config/user/pages/bookmarks.yml', 'config/user/site.yml'];
 const CONTROLLED_INPUT_PATTERN = /^bookmarks\/[^/\\\0]+\.html$/i;
 

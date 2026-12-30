@@ -5,8 +5,9 @@ import { execFileSync } from 'node:child_process';
 
 import { createLogger } from '../logging/logger.ts';
 import { ConfigError } from '../errors.ts';
-import type { BookmarkCategory, BookmarksData } from './parser-core.ts';
+import type { BookmarksData } from './parser-core.ts';
 import type { UpsertBookmarksNavResult } from './writer.ts';
+import { normalizeBookmarkCategories } from './import-rules.ts';
 
 const { parseBookmarks: parseCore } = require('./parser-core.ts') as {
   parseBookmarks: (html: string, logger?: ParserLoggerLike) => BookmarksData;
@@ -175,58 +176,6 @@ const parserLogger: ParserLoggerLike = {
   error: (message) => log.error(message),
 };
 
-function normalizeCategories(categories: BookmarkCategory[]): {
-  categories: BookmarkCategory[];
-  valid: number;
-  skipped: number;
-} {
-  let valid = 0;
-  let skipped = 0;
-
-  const walk = (nodes: BookmarkCategory[]): BookmarkCategory[] => {
-    const result: BookmarkCategory[] = [];
-    for (const node of nodes) {
-      const next: BookmarkCategory = { ...node };
-      if (Array.isArray(node.sites)) {
-        const sites = [];
-        for (const site of node.sites) {
-          const name = typeof site?.name === 'string' ? site.name.trim() : '';
-          const url = typeof site?.url === 'string' ? site.url.trim() : '';
-          if (!name || !url) {
-            skipped += 1;
-            continue;
-          }
-          sites.push({ ...site, name, url });
-          valid += 1;
-        }
-        if (sites.length > 0) next.sites = sites;
-        else delete next.sites;
-      }
-
-      for (const key of ['subcategories', 'groups', 'subgroups'] as const) {
-        const children = node[key];
-        if (Array.isArray(children)) {
-          const filtered = walk(children);
-          if (filtered.length > 0) next[key] = filtered;
-          else delete next[key];
-        }
-      }
-
-      const hasContent = Boolean(
-        (next.sites && next.sites.length > 0) ||
-        (next.subcategories && next.subcategories.length > 0) ||
-        (next.groups && next.groups.length > 0) ||
-        (next.subgroups && next.subgroups.length > 0)
-      );
-      if (hasContent) result.push(next);
-    }
-    return result;
-  };
-
-  const filtered = walk(categories);
-  return { categories: filtered, valid, skipped };
-}
-
 function listFilesRecursive(dirPath: string, prefix = ''): string[] {
   const files: string[] = [];
   const entries = fs.readdirSync(dirPath, { withFileTypes: true });
@@ -380,7 +329,7 @@ function runBookmarkImport(options: ImportRunOptions = {}): ImportRunOutcome {
     } catch {
       return fail('parse_failed', '解析书签 HTML 失败，未修改任何文件', { path: inputRel });
     }
-    const normalized = normalizeCategories(parsed.categories || []);
+    const normalized = normalizeBookmarkCategories(parsed.categories || []);
     result.counts = {
       valid: normalized.valid,
       skipped: normalized.skipped,

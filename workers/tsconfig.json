@@ -18,6 +18,7 @@
     "src/**/*.ts",
     "../src/lib/bookmarks/parser-core.ts",
     "../src/lib/bookmarks/icons.ts",
+    "../src/lib/bookmarks/import-rules.ts",
     "../src/lib/security/html.ts",
     "../src/shared/sanitize-url.ts"
   ],
