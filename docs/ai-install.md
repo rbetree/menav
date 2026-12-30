@@ -61,14 +61,14 @@ npm run setup -- --target local
 
 ### GitHub Pages
 
-1. 先运行只读计划 `npm run --silent setup -- --target github-pages --plan --json`（可加 `--repo owner/name`、`--branch main`）。它只通过 `gh` 只读 API 检查登录账号、仓库写权限、是否为 MeNav 仓库、目标分支、工作流状态、`ENABLE_GITHUB_PAGES` 与 Pages 来源，列出资源标识、可见性、预期变更、费用风险、跳过理由和需授权项，不写入任何远程资源。按退出码判断：0 计划可读，2 参数或配置错误，3 未登录或权限不足，4 目标不存在或同名冲突，5 网络失败（可重试），7 超时。当前版本只提供只读计划，`--apply` 返回退出码 2；实际配置按下列手动步骤执行。
+1. 先运行只读计划 `npm run --silent setup -- --target github-pages --plan --json`（可加 `--repo owner/name`、`--branch main`）。它只通过 `gh` 只读 API 检查登录账号、仓库写权限、是否为 MeNav 仓库、目标分支与当前提交、工作流状态、`ENABLE_GITHUB_PAGES` 与 Pages 来源，列出资源标识、可见性、预期变更、费用风险、跳过理由和需授权项，不写入任何远程资源。按退出码判断：0 计划可读，2 参数或配置错误，3 未登录或权限不足，4 目标不存在、同名冲突或禁用部署，5 网络失败（可重试），7 超时。计划可读不等于已部署。
 2. 使用 `gh auth status` 检查登录；未登录时让用户完成浏览器授权。使用用户指定的仓库；新部署可在用户同意后用 `gh repo fork rbetree/menav --clone`，进入目标目录后再次核对远端，不把个人内容推到上游。
-3. 确认仓库可见性、Pages 权限与站点访问范围（私有仓库也可能发布公开站点，见[官方说明](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)）。检查 `ENABLE_GITHUB_PAGES` 是否为 `false`；为 `false` 时先确认是否有其他发布渠道。检查待公开文件与书签，`hidden` 不限制访问。
-4. 按 [install.md 的 GitHub Pages 章节](install.md#21-github-pages推荐) 在 Actions 启用工作流；需要时执行 `gh workflow enable "Build and Deploy Site"`。仓库级 Actions 未启用或受组织策略限制时，说明需要用户完成的动作。
-5. 在已核实的目标仓库执行 `gh api "repos/{owner}/{repo}/pages"` 检查来源。已经是 `workflow` 时跳过；已存在且确认需要切换时用 `PUT`，确定站点尚未创建且有管理权限时用 `POST`，请求字段为 `build_type=workflow`。不要把权限或网络错误当作未创建。
+3. 确认仓库可见性、Pages 权限与站点访问范围（私有仓库也可能发布公开站点，见[官方说明](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)）。检查 `ENABLE_GITHUB_PAGES` 是否为 `false`；为 `false` 时先确认是否有其他发布渠道，不要默认覆盖。检查待公开文件与书签，`hidden` 不限制访问。
+4. 用户明确授权远程写入后，可运行 `npm run --silent setup -- --target github-pages --apply --json`（可加 `--repo`、`--branch`、`--wait-timeout`、`--poll-interval`、`--page`、`--query`；`ENABLE_GITHUB_PAGES=false` 时只有用户确认需要 Pages 才加 `--enable-pages`）。它会按服务端现状创建或切换 Pages 来源为 GitHub Actions、启用工作流、在目标分支触发 `Build and Deploy Site`、按追踪标识与 run ID 关联本次运行、等待并核对分支与提交、确认 `build` 与 `deploy` 作业成功，再用本次部署地址核验首页、页面、主题字体、索引、搜索、子路径资源、`menav-build.json` 与来源提交；`deploy` 作业缺失或跳过部署按失败处理，不报成上线。退出码 0 完成（含浏览器缺失时的 `partial`），2 参数错误，3 未登录或权限不足，4 冲突/错误分支/禁用部署，5 执行失败，6 验证失败（含过期产物），7 超时待核实。超时或失败后用相同参数重跑会续等或沿用同一运行，不重复创建或触发。
+5. 未授权自动执行或需要手动处理时，按 [install.md 的 GitHub Pages 章节](install.md#21-github-pages推荐)：在 Actions 启用工作流（需要时执行 `gh workflow enable "Build and Deploy Site"`）；在已核实的目标仓库执行 `gh api "repos/{owner}/{repo}/pages"` 检查来源，已经是 `workflow` 时跳过，已存在且确认需要切换时用 `PUT`，确定站点尚未创建且有管理权限时用 `POST`，请求字段为 `build_type=workflow`，不要把权限或网络错误当作未创建。
 6. 只部署示例时无需推送配置，可执行 `gh workflow run "Build and Deploy Site" --ref main`。发布个人配置时先检查暂存差异，取得授权后推送到目标仓库，等待自动部署；确认未触发才手动运行。
-7. 用 `gh run list --workflow "Build and Deploy Site" --branch main` 找到本次运行，按提交、触发方式与时间核对；`gh run watch <run-id> --exit-status` 等待完成，确认 `deploy` 作业成功。用 `gh api "repos/{owner}/{repo}/pages" --jq .html_url` 获取地址，保留项目子路径，再用 `npm run --silent verify -- --url <站点地址> --json` 复查首页、页面直达、索引、搜索与子路径资源；`verify` 退出码 0 表示通过（含浏览器缺失时的 `partial` 部分验收），6 验证失败，7 超时待核实，`--require-browser` 可要求完整验收。参考 [GitHub CLI](https://cli.github.com/manual/gh_run_watch) 与 [Pages API](https://docs.github.com/en/rest/pages/pages)。
-8. 失败阶段对应处理：认证失败先补登录或权限；未触发按第 6 步手动运行；构建失败查看日志中的配置校验、书签导入或构建错误，修复后重跑；权限或网络错误不要当成资源不存在而重复创建。撤销方式见 install.md。
+7. 手动运行时用 `gh run list --workflow "Build and Deploy Site" --branch main` 找到本次运行，按提交、触发方式与时间核对；`gh run watch <run-id> --exit-status` 等待完成，确认 `deploy` 作业成功。用 `gh api "repos/{owner}/{repo}/pages" --jq .html_url` 获取地址，保留项目子路径，再用 `npm run --silent verify -- --url <站点地址> --json` 复查首页、页面直达、索引、搜索、子路径资源、主题字体与 `menav-build.json`；`verify` 退出码 0 表示通过（含浏览器缺失时的 `partial` 部分验收），6 验证失败，7 超时待核实，`--require-browser` 可要求完整验收，`--expect-commit` 可核对来源提交。参考 [GitHub CLI](https://cli.github.com/manual/gh_run_watch) 与 [Pages API](https://docs.github.com/en/rest/pages/pages)。
+8. 失败阶段对应处理：认证失败先补登录或权限；未触发按第 6 步手动运行；构建失败查看日志中的配置校验、书签导入或构建错误，修复后重跑；权限或网络错误不要当成资源不存在而重复创建；验证失败或过期产物稍后重跑 `verify` 复核；撤销方式见 install.md。
 
 ### 其他托管
 

@@ -1,4 +1,6 @@
 name: Build and Deploy Site
+# 手动触发可带追踪标识，供 setup --apply 按运行名称唯一关联本次部署
+run-name: 'Build and Deploy Site · ${{ inputs.tracking_id || github.ref_name }}'
 
 on:
   push:
@@ -18,6 +20,11 @@ on:
       - '.nvmrc'
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
+    inputs:
+      tracking_id:
+        description: '部署追踪标识（npm run setup -- --target github-pages --apply 自动填写）'
+        required: false
+        type: string
   schedule:
     # 定时刷新 RSS / projects 仓库元信息（GitHub Actions 的 cron 使用 UTC 时区）
     - cron: '0 2 * * *'
@@ -179,6 +186,8 @@ jobs:
     needs: build
     # 显式 environment 与 ref 守卫，避免手动触发时从非 main 分支部署
     if: ${{ github.ref == 'refs/heads/main' && vars.ENABLE_GITHUB_PAGES != 'false' }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

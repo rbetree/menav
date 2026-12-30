@@ -3,6 +3,10 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { loadConfig } from '../src/lib/config/index.ts';
+import {
+  computeSearchIndexContentVersion,
+  type SearchIndexContent,
+} from '../src/lib/search-index/index.ts';
 import { getArticlesCacheDir } from '../src/lib/cache/articles.ts';
 import { createLogger, startTimer } from '../src/lib/logging/logger.ts';
 
@@ -137,6 +141,7 @@ function ensureBuildArtifacts() {
     'dist/script.js',
     'dist/search-index.json',
     'dist/build-record.json',
+    'dist/menav-build.json',
   ];
   const missing = required.filter((file) => !exists(file));
   if (missing.length === 0) return;
@@ -342,10 +347,41 @@ function auditBuildRecord() {
   }
 }
 
+function auditBuildManifest() {
+  const manifest = readJson<Record<string, unknown>>('dist/menav-build.json');
+  const allowedKeys = new Set(['schemaVersion', 'buildId', 'version', 'commit', 'indexVersion']);
+  const extraKeys = Object.keys(manifest).filter((key) => !allowedKeys.has(key));
+  if (extraKeys.length > 0) fail('版本清单包含未预期字段', extraKeys.join(', '));
+  if (manifest.schemaVersion !== 1)
+    fail('版本清单 schemaVersion 异常', String(manifest.schemaVersion));
+  if (typeof manifest.buildId !== 'string' || !/^[0-9a-f]{12}$/.test(manifest.buildId)) {
+    fail('版本清单缺少有效 buildId', JSON.stringify(manifest));
+  }
+  const packageJson = readJson<{ version?: unknown }>('package.json');
+  if (manifest.version !== packageJson.version) {
+    fail('版本清单 version 与 package.json 不一致', String(manifest.version));
+  }
+  if (
+    manifest.commit !== null &&
+    !(typeof manifest.commit === 'string' && /^[0-9a-f]{40}$/.test(manifest.commit))
+  ) {
+    fail('版本清单 commit 无效', String(manifest.commit));
+  }
+  const searchIndex = readJson<SearchIndexContent>('dist/search-index.json');
+  const expectedIndexVersion = computeSearchIndexContentVersion(searchIndex);
+  if (manifest.indexVersion !== expectedIndexVersion) {
+    fail(
+      '版本清单 indexVersion 与搜索索引不一致',
+      `${String(manifest.indexVersion)} != ${expectedIndexVersion}`
+    );
+  }
+}
+
 function auditPublicArtifacts() {
   ensureBuildArtifacts();
   auditStaticAssetVersioning();
   auditBuildRecord();
+  auditBuildManifest();
 
   const runtimeBundle = read('dist/script.js');
   if (runtimeBundle.includes('module.exports')) fail('浏览器 bundle 不应包含裸 module.exports');
@@ -719,6 +755,7 @@ if (require.main === module) {
 
 module.exports = {
   auditAiEntry,
+  auditBuildManifest,
   auditBuildRecord,
   auditDependencyDirection,
   auditDocLinks,

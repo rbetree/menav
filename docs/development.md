@@ -53,6 +53,8 @@ npm run dev
 npm run dev:offline
 npm run dev:astro
 npm run setup -- --target local
+npm run setup -- --target github-pages --plan
+npm run setup -- --target github-pages --apply
 npm run verify -- --url https://example.org/menav/
 npm run init-config
 npm run init-config -- --template minimal
@@ -65,30 +67,31 @@ npm run check:browser
 npm run test:browser
 ```
 
-| 命令                                              | 用途                                                                                                |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `npm run dev`                                     | 刷新 RSS/GitHub 缓存、构建并启动本地静态服务（默认 `http://localhost:5173`）                        |
-| `npm run dev:offline`                             | 跳过外部同步，使用现有缓存构建并启动本地服务                                                        |
-| `npm run setup -- --target local`                 | 统一本地入口：按需 `npm ci`、构建并启动预览；`--plan` 只读，`--build` 一次性构建，`--json` 机器输出 |
-| `npm run setup -- --target github-pages --plan`   | GitHub Pages 只读计划（经 `gh` 只读 API，不写入远程资源；`--apply` 暂不支持）                       |
-| `npm run verify -- --url <站点地址>`              | 核对已部署站点：首页、页面直达、索引版本、搜索与子路径资源，默认含浏览器验收                        |
-| `npm run dev:astro`                               | Astro 开发服务器，组件热更新                                                                        |
-| `npm run init-config`                             | 初始化 `config/user/`（`--template minimal` 为新站最小模板），已有目录不覆盖                        |
-| `npm run config:doctor`                           | 只读配置诊断，给出文件、字段与最小修复片段                                                          |
-| `npm run generate`                                | 与 `npm run build` 相同的离线静态构建入口                                                           |
-| `npm run build`                                   | 离线构建静态产物到 `dist/`                                                                          |
-| `npm run sync`                                    | 刷新 RSS、projects 仓库统计与贡献热力图缓存到 `dev/`                                                |
-| `npm run sync-articles` / `sync-projects`         | 单独刷新对应缓存                                                                                    |
-| `npm run import-bookmarks`                        | 导入 `bookmarks/` 中唯一一份 HTML 书签                                                              |
-| `npm run import-preview`                          | 本地可视化预览书签导入：勾选目录、预览差异、下载 YAML/配置包或应用与撤销                            |
-| `npm run check`                                   | 等同于 `npm run check:fast`：lint、单元测试、构建、最终审计、库构建与类型检查                       |
-| `npm run check:browser`                           | 先构建再运行真实浏览器契约测试（需先安装 Playwright Chromium）                                      |
-| `npm run test:browser`                            | 仅运行 `scripts/test-browser.ts` 启动的 `test/browser/contract.ts` 浏览器契约                       |
-| `npm run test` / `npm run lint`                   | 单元测试 / 语法与 Astro 检查                                                                        |
-| `npm run format` / `npm run format:check:changed` | 格式化 / 仅检查改动文件格式                                                                         |
-| `npm run poster`                                  | 复拍 README 明暗海报到 `poster-out/`，`-- --write` 写入 `docs/images/`                              |
-| `npm run sync:rehearsal`                          | 个人仓库同步演练，见 [同步演练](sync-rehearsal.md)                                                  |
-| `npm run backend:*` / `pages:*`                   | 动态后台与 Cloudflare Pages 相关脚本，见 [动态后台手册](backend.md)                                 |
+| 命令                                              | 用途                                                                                                 |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `npm run dev`                                     | 刷新 RSS/GitHub 缓存、构建并启动本地静态服务（默认 `http://localhost:5173`）                         |
+| `npm run dev:offline`                             | 跳过外部同步，使用现有缓存构建并启动本地服务                                                         |
+| `npm run setup -- --target local`                 | 统一本地入口：按需 `npm ci`、构建并启动预览；`--plan` 只读，`--build` 一次性构建，`--json` 机器输出  |
+| `npm run setup -- --target github-pages --plan`   | GitHub Pages 只读计划（经 `gh` 只读 API，不写入远程资源）                                            |
+| `npm run setup -- --target github-pages --apply`  | 配置 Pages 与工作流、触发部署、按 run ID 等待并核对提交，再核验站点；`--enable-pages` 显式启用 Pages |
+| `npm run verify -- --url <站点地址>`              | 核对已部署站点：首页、页面直达、版本清单、索引版本、搜索、子路径资源与主题字体，默认含浏览器验收     |
+| `npm run dev:astro`                               | Astro 开发服务器，组件热更新                                                                         |
+| `npm run init-config`                             | 初始化 `config/user/`（`--template minimal` 为新站最小模板），已有目录不覆盖                         |
+| `npm run config:doctor`                           | 只读配置诊断，给出文件、字段与最小修复片段                                                           |
+| `npm run generate`                                | 与 `npm run build` 相同的离线静态构建入口                                                            |
+| `npm run build`                                   | 离线构建静态产物到 `dist/`                                                                           |
+| `npm run sync`                                    | 刷新 RSS、projects 仓库统计与贡献热力图缓存到 `dev/`                                                 |
+| `npm run sync-articles` / `sync-projects`         | 单独刷新对应缓存                                                                                     |
+| `npm run import-bookmarks`                        | 导入 `bookmarks/` 中唯一一份 HTML 书签                                                               |
+| `npm run import-preview`                          | 本地可视化预览书签导入：勾选目录、预览差异、下载 YAML/配置包或应用与撤销                             |
+| `npm run check`                                   | 等同于 `npm run check:fast`：lint、单元测试、构建、最终审计、库构建与类型检查                        |
+| `npm run check:browser`                           | 先构建再运行真实浏览器契约测试（需先安装 Playwright Chromium）                                       |
+| `npm run test:browser`                            | 仅运行 `scripts/test-browser.ts` 启动的 `test/browser/contract.ts` 浏览器契约                        |
+| `npm run test` / `npm run lint`                   | 单元测试 / 语法与 Astro 检查                                                                         |
+| `npm run format` / `npm run format:check:changed` | 格式化 / 仅检查改动文件格式                                                                          |
+| `npm run poster`                                  | 复拍 README 明暗海报到 `poster-out/`，`-- --write` 写入 `docs/images/`                               |
+| `npm run sync:rehearsal`                          | 个人仓库同步演练，见 [同步演练](sync-rehearsal.md)                                                   |
+| `npm run backend:*` / `pages:*`                   | 动态后台与 Cloudflare Pages 相关脚本，见 [动态后台手册](backend.md)                                  |
 
 `npm run check` 会运行 `scripts/audit-final.ts`：除产物、样式分层与依赖方向外，还检查文档中的相对链接、锚点、README 海报图片、命令是否存在于 `package.json`，以及公开文档是否混入本机路径或私人仓库信息。文档冒烟检查只读取本地文件，不访问网络，在 CI 的 `npm run check` 中重跑。
 
@@ -110,7 +113,7 @@ npm run test:browser
 
 `npm run bench:search` 使用固定种子生成 100、1,000、5,000 条样本，在固定 Playwright 模拟环境中输出搜索索引体积、首屏可点、首搜、复搜、解析、渲染、长任务与字体流量，可通过 `BENCH_SIZES`、`BENCH_ROUNDS`、`BENCH_OUTPUT` 调整。
 
-`npm run setup` 与 `npm run verify` 由纯 Node 入口 `scripts/setup.cjs`、`scripts/verify.cjs` 实现，不依赖 `scripts/register-ts.cjs`，未安装依赖的新克隆也能运行。`--json` 时 stdout 只有一个 JSON 对象，子进程日志与诊断经脱敏后走 stderr，经 npm 调用时加 `--silent`；敏感值不会出现在输出与状态文件中。退出码：0 该模式完成（含 `verify` 的部分验收），2 参数或配置错误，3 等待身份或授权，4 目标冲突或目标不存在，5 执行失败，6 验证失败，7 超时或中断待核实。本地目标状态保存在 `dev/setup/local.json`（Git 忽略），只记录非敏感步骤、资源 ID 与最后验证；GitHub Pages 目标当前只提供只读计划，平台探测经 `gh` 只读 API 并可用模拟 `gh` 在测试中覆盖。
+`npm run setup` 与 `npm run verify` 由纯 Node 入口 `scripts/setup.cjs`、`scripts/verify.cjs` 实现，不依赖 `scripts/register-ts.cjs`，未安装依赖的新克隆也能运行。`--json` 时 stdout 只有一个 JSON 对象，子进程日志与诊断经脱敏后走 stderr，经 npm 调用时加 `--silent`；敏感值不会出现在输出与状态文件中。退出码：0 该模式完成（含 `verify` 的部分验收），2 参数或配置错误，3 等待身份或授权，4 目标冲突或目标不存在，5 执行失败，6 验证失败，7 超时或中断待核实。本地目标状态保存在 `dev/setup/local.json`（Git 忽略），只记录非敏感步骤、资源 ID 与最后验证；GitHub Pages 目标状态保存在 `dev/setup/github-pages.json`，`--apply` 会创建或切换 Pages 来源、启用工作流、触发并等待 `Build and Deploy Site`，再核验站点与 `menav-build.json` 来源提交。平台探测、触发、轮询与失败分支在 `test/setup-github-pages.node-test.ts` 中由模拟 GitHub 服务覆盖，不访问真实远程资源。静态构建会写出公开版本清单 `dist/menav-build.json`（`buildId`、`version`、`commit`、`indexVersion`），`verify` 会核对该清单与搜索索引内容版本。
 
 `npm run check` 默认等同于 `npm run check:fast`，覆盖 JS 语法与 Astro 检查、`test/**/*.node-test.ts` 单元测试、构建、最终审计和 TypeScript 类型检查，不启动真实浏览器。`npm run check:browser` 会先构建，再通过 `scripts/test-browser.ts` 启动本地 `dist/` 静态服务，并执行 `test/browser/contract.ts` 覆盖真实浏览器中的路由、运行时配置注入、关键 `data-*`、主题和搜索契约；随后执行 `test/browser/local-import.ts` 覆盖本地书签导入预览的无外发请求、目录勾选、重复与差异预览、下载、应用与撤销。
 

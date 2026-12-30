@@ -59,15 +59,29 @@ npm run --silent setup -- --target local --build --json
 
 **前置**：GitHub 账号；仓库能启用 Pages 与 Actions（GitHub Free 的 Pages 对仓库可见性有要求，私有仓库公开站点的限制见[官方说明](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)）；仓库变量 `ENABLE_GITHUB_PAGES` 不为 `false`。
 
-**只读计划**（可选，不写入任何远程资源）：
+**只读计划**（不写入任何远程资源）：
 
 ```bash
 npm run --silent setup -- --target github-pages --plan --json
 ```
 
-计划经 `gh` 只读 API 检查登录账号、目标仓库与写权限、是否为 MeNav 仓库、目标分支、工作流状态、`ENABLE_GITHUB_PAGES` 与 Pages 来源，列出资源标识、可见性、预期变更、费用风险与需授权项。`--repo owner/name` 指定仓库（默认读取 `origin` 远端），`--branch` 指定目标分支（默认 `main`）。当前版本只提供只读计划，实际配置按下面步骤手动完成；`--apply` 会返回退出码 2。计划退出码：0 计划可读，2 参数或配置错误，3 未登录或权限不足，4 目标不存在或同名冲突，5 网络失败，7 超时。
+计划经 `gh` 只读 API 检查登录账号、目标仓库与写权限、是否为 MeNav 仓库、目标分支及当前提交、工作流状态、`ENABLE_GITHUB_PAGES` 与 Pages 来源，列出资源标识、可见性、预期变更、费用风险与需授权项。`--repo owner/name` 指定仓库（默认读取 `origin` 远端），`--branch` 指定目标分支（默认 `main`）。计划只表示计划可读，不代表已经部署。
 
-**最短操作**：
+**自动执行**（需要仓库 admin 权限与已登录的 `gh`，会写入远程资源并触发 Actions）：
+
+```bash
+npm run --silent setup -- --target github-pages --apply --json
+```
+
+- `--apply` 会先做与计划相同的探测，再按服务端现状跳过已完成项：创建 Pages 站点或把来源切换为 GitHub Actions、启用 `Build and Deploy Site` 工作流；`ENABLE_GITHUB_PAGES=false` 时默认返回冲突，只有显式加 `--enable-pages` 才把它设为 `true`。
+- 触发前读取目标分支当前提交并与本地分支核对；在目标分支手动触发工作流（带 `tracking_id` 输入），按运行名称与 run ID 关联本次运行，不取列表第一条。旧版工作流没有追踪输入时，按触发前后的运行列表关联；无法唯一关联会返回冲突。
+- 等待运行完成并核对分支与提交：`--poll-interval` 控制初始轮询间隔（默认 2000ms，失败退避到最多 10000ms），`--wait-timeout` 控制总等待上限（默认 900000ms）。超时返回退出码 7，按相同参数重跑会续等同一运行，不会重复触发；运行被取消返回失败（退出码 5），不会报上线。
+- 运行成功后确认 `build` 与 `deploy` 作业均成功；缺少 `deploy` 作业（例如 `ENABLE_GITHUB_PAGES=false` 跳过部署或非 `main` 分支）按失败处理，不报成上线。部署地址优先取本次 `deploy` 作业输出，缺失时回退 Pages API 的 `html_url`。
+- 站点核验复用 `verify`：检查首页、运行时配置、页面直达、搜索索引与内容版本、搜索词、子路径资源、主题字体、公开版本清单 `menav-build.json`（`buildId`、`version`、`commit`、`indexVersion`，不含账号、路径或私有内容）与来源提交。工作流在 `main` 上由书签导入追加的新提交，按 compare API 确认只由 `github-actions[bot]` 追加；否则按过期产物判为验证失败（退出码 6），遇到旧缓存会限时复核。
+- 本地无需 `npm ci`；浏览器验收需要本机 Playwright，缺失时结果为 `partial`（部分验收，退出码 0）。`--page` 与 `--query` 可指定核验的页面 ID 与搜索词（默认 `bookmarks` 与 `zhihu`，自定义站按实际内容调整）。`--json` 时 stdout 只有一个 JSON 对象，日志与诊断走已脱敏的 stderr。
+- 退出码：0 完成（含 `partial`），2 参数或配置错误，3 未登录或权限不足，4 目标冲突、错误分支或禁用部署，5 执行失败，6 验证失败（含过期产物），7 超时或中断待核实。失败或超时后用相同参数重跑即可恢复：已有 Pages/工作流配置会跳过，同一操作标识的运行会沿用，不重复创建或触发。
+
+**手动操作**（未授权自动执行或平台界面受限时）：
 
 1. Fork 本仓库到你的账号。
 2. 在 Fork 仓库的 **Actions** 页面启用 Workflows。Fork 默认不运行 Actions，推送后再启用不会补触发。
@@ -75,14 +89,17 @@ npm run --silent setup -- --target github-pages --plan --json
 4. 只部署示例站时：打开 **Actions → Build and Deploy Site → Run workflow**，选择 `main` 运行。
 5. 部署个人配置时：克隆自己的 Fork，运行 `npm run init-config`（或 `--template minimal`），提交 `config/user/` 到 `main` 并推送；工作流会自动处理 `bookmarks/*.html`、运行 `npm run sync` 与 `npm run build`。推送后若未触发，再执行第 4 步。
 
-**成功标志**：Actions 中 `deploy` 作业成功；`gh api repos/{owner}/{repo}/pages --jq .html_url` 返回站点地址；打开地址后首页、`/?page=bookmarks` 与搜索正常。默认每天 UTC 02:00 定时刷新（可在 `.github/workflows/deploy.yml` 调整）。
+**成功标志**：Actions 中 `deploy` 作业成功；`gh api repos/{owner}/{repo}/pages --jq .html_url` 返回站点地址；打开地址后首页、`/?page=bookmarks` 与搜索正常；`npm run --silent verify -- --url <站点地址> --json` 通过（含 `menav-build.json` 与来源提交核对）。默认每天 UTC 02:00 定时刷新（可在 `.github/workflows/deploy.yml` 调整）。
 
 **失败恢复**：
 
 - 工作流未触发：执行 `gh workflow run "Build and Deploy Site"`，或在 Actions 页面手动运行。
 - 构建失败：查看 `build` 作业日志中的配置校验、书签导入或构建错误，修复后重新运行。
-- 仓库为私有或不需要 GitHub Pages：在 **Settings → Secrets and variables → Actions → Variables** 设置 `ENABLE_GITHUB_PAGES=false`（对后续运行生效），改用其他托管，并保留工作流的书签自动处理。
-- 同步上游 Fork 后未触发部署：重复第 4 步。
+- `ENABLE_GITHUB_PAGES=false`：确认需要 GitHub Pages 后加 `--enable-pages` 重跑，或在 **Settings → Secrets and variables → Actions → Variables** 设为 `true`；只用第三方托管时保持 `false`，跳过部署不代表已上线。
+- 仓库为私有或不需要 GitHub Pages：设置 `ENABLE_GITHUB_PAGES=false`（对后续运行生效），改用其他托管，并保留工作流的书签自动处理。
+- 本地提交与远端分支不一致：先推送本地提交或切到与远端一致的提交后重试；本地未提交改动不会包含在远端部署中。
+- 验证失败或过期产物：稍后重跑 `npm run --silent verify -- --url <站点地址> --json` 复核；确认线上产物提交后再重试部署。
+- 同步上游 Fork 后未触发部署：重复手动操作第 4 步。
 
 **撤销**：在 **Settings → Pages** 取消发布，或设置 `ENABLE_GITHUB_PAGES=false` 停止后续部署；删除 Fork 仓库会同时移除站点。
 
@@ -202,10 +219,10 @@ npm run check
 npm run --silent verify -- --url https://example.org/menav/ --json
 ```
 
-- 确认 `dist/index.html`、`dist/404.html`、`dist/search-index.json` 已生成。
+- 确认 `dist/index.html`、`dist/404.html`、`dist/search-index.json`、`dist/menav-build.json` 已生成。
 - 打开线上地址，检查首页、`/?page=bookmarks` 与本地搜索（默认示例输入 `zhihu`）。
 - 修改过仓库代码或配置时，提交前运行 `npm run check`。
-- `verify` 检查主页、运行时配置与预期版本、页面直达（单页回退返回 200 时仍核对页面结构）、搜索索引状态与内容版本、搜索词命中及子路径资源；默认尝试用 Playwright 浏览器打开页面、直达页面并试搜，缺少浏览器时结果标为 `partial`（部分验收）并返回退出码 0。`--no-browser` 跳过浏览器验收，`--require-browser` 要求完整验收；`--page`、`--query`、`--expect-version` 可按自定义站调整。退出码 0 完成（含部分验收），2 参数错误，6 验证失败，7 超时待核实。
+- `verify` 检查主页、运行时配置与预期版本、页面直达（单页回退返回 200 时仍核对页面结构）、搜索索引状态与内容版本、公开版本清单 `menav-build.json`、搜索词命中、子路径资源与主题字体；默认尝试用 Playwright 浏览器打开页面、直达页面并试搜，缺少浏览器时结果标为 `partial`（部分验收）并返回退出码 0。`--no-browser` 跳过浏览器验收，`--require-browser` 要求完整验收；`--page`、`--query`、`--expect-version`、`--expect-index-version`、`--expect-commit` 可按自定义站调整。动态后台快照的 `menav-build.json` 只含 `publicationId` 与 `revision`，由 `npm run backend:verify` 核对。退出码 0 完成（含部分验收），2 参数错误，6 验证失败，7 超时待核实。
 
 ## 三、动态后台（形态二）
 
@@ -213,12 +230,15 @@ Cloudflare 动态后台有独立的安装顺序与资源边界，见 [动态后�
 
 ## 四、平台与验证范围
 
-| 平台                  | 仓库提供的入口                                                                  | 当前验证范围                                                   |
-| --------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 本地预览              | `npm run setup -- --target local`、`npm run verify`                             | 干净副本已验证单入口预览、搜索、构建与只读计划                 |
-| GitHub Pages          | `.github/workflows/deploy.yml`、`npm run setup -- --target github-pages --plan` | 工作流与手动运行路径已配置；只读计划已实现，自动执行待后续接入 |
-| Vercel / Netlify      | `vercel.json`、`netlify.toml`、`npm run build`                                  | 配置文件与构建脚本存在，平台控制台步骤未逐项实测               |
-| Cloudflare Pages 直传 | `pages:create`、`pages:deploy`                                                  | 脚本与工作区保护已实现，真实账号发布需按目标账号验证           |
-| Docker                | `Dockerfile`、`docker-compose.yml`、`docker/`                                   | 镜像与 Compose 配置存在，容器运行需在目标环境验证              |
-| 自有服务器            | `dist/` 与 `npm run build`                                                      | 静态产物结构已验证                                             |
-| Cloudflare 动态后台   | `backend:*` 脚本与 `docs/backend.md`                                            | 见 [动态后端手册](backend.md)，按目标账号隔离验证              |
+验证级别按实际记录：指南可用（文档步骤可照做）、入口可用（命令或配置文件存在并可调用）、自动执行（脚本自动完成主要步骤，但未在真实平台端到端跑通）、端到端已验证（在真实隔离目标上完成发布与核验）。记录日期 2026-12-31，项目版本 2.0.0。
+
+| 平台                  | 指南可用 | 入口可用                                               | 自动执行                                                         | 端到端已验证                                                 | 环境与备注                                             | 撤销动作                                                         |
+| --------------------- | -------- | ------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ | ---------------------------------------------------------------- |
+| 本地预览              | 是       | `npm run setup -- --target local`、`npm run verify`    | 是（按需安装、构建、预览、只读计划）                             | 是（干净副本已记录）                                         | Node.js 24；本地状态在 `dev/setup/local.json`          | 停止进程；预览只写入被忽略的产物目录                             |
+| GitHub Pages          | 是       | `.github/workflows/deploy.yml`、`setup --plan/--apply` | 是（模拟 GitHub 服务覆盖首发、重试、错误分支、禁用、取消、超时） | 否（需 Owner 授权的隔离仓库执行真实 Fork、Actions 与 Pages） | Node.js 24；模拟 `gh` 与站点；真实远程写入未在本机执行 | Settings → Pages 取消发布；`ENABLE_GITHUB_PAGES=false`；删除仓库 |
+| Vercel                | 是       | `vercel.json`、`npm run build`；模板按钮未实测         | 否                                                               | 否                                                           | 文档与配置核对；平台控制台未逐项实测                   | 平台删除项目或断开仓库                                           |
+| Netlify               | 是       | `netlify.toml`、`npm run build`                        | 否                                                               | 否                                                           | 文档与配置核对；平台控制台未逐项实测                   | 平台删除项目或断开仓库                                           |
+| Cloudflare Pages 直传 | 是       | `pages:create`、`pages:deploy`                         | 否（脚本与工作区保护有单测，真实账号未验证）                     | 否                                                           | Node.js 24；需按目标账号验证                           | 删除 Pages 项目；删除自定义域 CNAME                              |
+| Docker                | 是       | `Dockerfile`、`docker-compose.yml`、`docker/`          | 否                                                               | 否                                                           | 需在目标容器环境核对 8080、健康检查、非 root 与持久化  | `docker compose down`；删除本地镜像                              |
+| 自有服务器            | 是       | `npm run build` 输出 `dist/`                           | 否                                                               | 否                                                           | 子路径与旧产物切换需在目标主机验证                     | 停止站点或移除部署目录；恢复上一版 `dist/`                       |
+| Cloudflare 动态后台   | 是       | `backend:*` 脚本与 `docs/backend.md`                   | 否（待 T08 完成后接入统一入口）                                  | 否                                                           | 见 [动态后端手册](backend.md)，按目标账号隔离验证      | 见动态后端手册的回滚与清理章节                                   |

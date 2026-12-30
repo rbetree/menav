@@ -13,7 +13,16 @@ const { createGithubPagesAdapter } = require('./github-pages-adapter.cjs');
 function defaultAdapters(options = {}) {
   return {
     local: createLocalAdapter(),
-    'github-pages': createGithubPagesAdapter({ runGh: options.runGh }),
+    'github-pages': createGithubPagesAdapter({
+      runGh: options.runGh,
+      fetchImpl: options.fetchImpl,
+      browserCheck: options.browserCheck,
+      sleep: options.sleep,
+      recheckDelayMs: options.recheckDelayMs,
+      verifyRecheckAttempts: options.verifyRecheckAttempts,
+      verifyPage: options.verifyPage,
+      verifyQuery: options.verifyQuery,
+    }),
   };
 }
 

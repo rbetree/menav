@@ -67,6 +67,11 @@ const SETUP_OPTIONS = {
   '--repo': { key: 'repo', type: 'value' },
   '--branch': { key: 'branch', type: 'value' },
   '--timeout': { key: 'timeout', type: 'value' },
+  '--wait-timeout': { key: 'waitTimeout', type: 'value' },
+  '--poll-interval': { key: 'pollInterval', type: 'value' },
+  '--enable-pages': { key: 'enablePages', type: 'boolean' },
+  '--page': { key: 'page', type: 'value' },
+  '--query': { key: 'query', type: 'value' },
   '--help': { key: 'help', type: 'boolean' },
 };
 
@@ -99,6 +104,20 @@ function parseSetupArgs(argv) {
   if (target !== 'local' && (values.build || values.preview)) {
     return { ok: false, error: '--build 与 --preview 仅适用于 local 目标' };
   }
+  if (
+    target === 'local' &&
+    (values.waitTimeout !== undefined ||
+      values.pollInterval !== undefined ||
+      values.enablePages ||
+      values.page !== undefined ||
+      values.query !== undefined)
+  ) {
+    return {
+      ok: false,
+      error:
+        '--wait-timeout、--poll-interval、--enable-pages、--page 与 --query 仅适用于 github-pages 目标',
+    };
+  }
 
   let port = null;
   if (values.port !== undefined) {
@@ -113,6 +132,21 @@ function parseSetupArgs(argv) {
     const parsedTimeout = parsePositiveInteger(values.timeout, '--timeout');
     if (parsedTimeout.error) return { ok: false, error: parsedTimeout.error };
     timeoutMs = parsedTimeout.value;
+  }
+
+  let waitTimeoutMs = 900000;
+  if (values.waitTimeout !== undefined) {
+    const parsedWait = parsePositiveInteger(values.waitTimeout, '--wait-timeout');
+    if (parsedWait.error) return { ok: false, error: parsedWait.error };
+    waitTimeoutMs = parsedWait.value;
+  }
+
+  let pollIntervalMs = 2000;
+  if (values.pollInterval !== undefined) {
+    const parsedPoll = parsePositiveInteger(values.pollInterval, '--poll-interval');
+    if (parsedPoll.error) return { ok: false, error: parsedPoll.error };
+    if (parsedPoll.value > 60000) return { ok: false, error: '--poll-interval 不能超过 60000' };
+    pollIntervalMs = parsedPoll.value;
   }
 
   let repo = null;
@@ -131,6 +165,20 @@ function parseSetupArgs(argv) {
     branch = values.branch;
   }
 
+  let page = null;
+  if (values.page !== undefined) {
+    page = String(values.page).trim();
+    if (!page) return { ok: false, error: '--page 不能为空' };
+    if (!/^[A-Za-z0-9_-]+$/.test(page))
+      return { ok: false, error: '--page 只能包含字母、数字、下划线与连字符' };
+  }
+
+  let query = null;
+  if (values.query !== undefined) {
+    query = String(values.query).trim();
+    if (!query) return { ok: false, error: '--query 不能为空' };
+  }
+
   return {
     ok: true,
     config: {
@@ -141,7 +189,12 @@ function parseSetupArgs(argv) {
       port,
       repo,
       branch,
+      page,
+      query,
       timeoutMs,
+      waitTimeoutMs,
+      pollIntervalMs,
+      enablePages: Boolean(values.enablePages),
     },
   };
 }
@@ -151,17 +204,23 @@ function setupHelpText() {
     '用法:',
     '  npm run setup -- --target local [--plan | --apply] [--preview | --build] [--json] [--port <端口>]',
     '  npm run --silent setup -- --target github-pages --plan [--json] [--repo <owner/name>] [--branch <分支>]',
+    '  npm run --silent setup -- --target github-pages --apply [--json] [--repo <owner/name>] [--branch <分支>]',
     '',
     '说明:',
     '  --target local         本地预览（默认）或一次性构建（--build）',
-    '  --target github-pages  只读计划（默认 --plan）；不写入远程资源',
+    '  --target github-pages  GitHub Pages 只读计划（默认）或执行（--apply）',
     '  --plan                 只读预检，不安装、不创建、不写配置',
-    '  --apply                执行（local 默认；github-pages 暂不支持）',
+    '  --apply                执行（local 默认；github-pages 会写入 Pages/Actions 配置、触发工作流并核验站点）',
     '  --json                 机器输出：stdout 仅一个 JSON 对象，日志走 stderr（npm 请加 --silent）',
     '  --port <端口>          本地预览端口',
     '  --repo owner/name      GitHub 目标仓库，默认读取 git origin 远端',
     '  --branch <分支>        GitHub Pages 目标分支，默认 main',
-    '  --timeout <毫秒>       平台探测超时，默认 15000',
+    '  --timeout <毫秒>       单次平台探测或站点请求超时，默认 15000',
+    '  --wait-timeout <毫秒>  等待工作流运行的总上限，默认 900000',
+    '  --poll-interval <毫秒> 轮询初始间隔，失败退避到最多 10000，默认 2000',
+    '  --enable-pages         当 ENABLE_GITHUB_PAGES=false 时将其设为 true 再部署',
+    '  --page <页面ID>        apply 核验的直达页面，默认 bookmarks',
+    '  --query <搜索词>       apply 核验的搜索词，默认 zhihu',
     '',
     '退出码: 0 完成，2 参数或配置错误，3 等待身份或授权，4 目标冲突，5 执行失败，',
     '        6 验证失败，7 超时或中断待核实',
@@ -176,6 +235,7 @@ const VERIFY_OPTIONS = {
   '--query': { key: 'query', type: 'value' },
   '--expect-version': { key: 'expectVersion', type: 'value' },
   '--expect-index-version': { key: 'expectIndexVersion', type: 'value' },
+  '--expect-commit': { key: 'expectCommit', type: 'value' },
   '--no-browser': { key: 'noBrowser', type: 'boolean' },
   '--require-browser': { key: 'requireBrowser', type: 'boolean' },
   '--timeout': { key: 'timeout', type: 'value' },
@@ -224,6 +284,14 @@ function parseVerifyArgs(argv, defaults = {}) {
     if (!expectIndexVersion) return { ok: false, error: '--expect-index-version 不能为空' };
   }
 
+  let expectCommit = null;
+  if (values.expectCommit !== undefined) {
+    expectCommit = String(values.expectCommit).trim().toLowerCase();
+    if (!/^[0-9a-f]{7,40}$/.test(expectCommit)) {
+      return { ok: false, error: '--expect-commit 应为 7-40 位十六进制提交 SHA' };
+    }
+  }
+
   let timeoutMs = 15000;
   if (values.timeout !== undefined) {
     const parsedTimeout = parsePositiveInteger(values.timeout, '--timeout');
@@ -240,6 +308,7 @@ function parseVerifyArgs(argv, defaults = {}) {
       query,
       expectVersion,
       expectIndexVersion,
+      expectCommit,
       skipBrowser: Boolean(values.noBrowser),
       requireBrowser: Boolean(values.requireBrowser),
       timeoutMs,
@@ -258,6 +327,7 @@ function verifyHelpText() {
     '  --query <搜索词>         搜索验收词，默认 zhihu',
     '  --expect-version <版本>  预期站点版本，默认读取本仓库 package.json 的 version',
     '  --expect-index-version <hash> 预期搜索索引版本',
+    '  --expect-commit <sha>    预期构建提交（核对 menav-build.json 的 commit）',
     '  --no-browser             跳过浏览器验收，结果标为部分验收',
     '  --require-browser        要求浏览器验收，浏览器不可用时判为验证失败',
     '  --timeout <毫秒>         单个请求或浏览器步骤超时，默认 15000',
