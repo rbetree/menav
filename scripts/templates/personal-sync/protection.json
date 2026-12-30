@@ -1,0 +1,37 @@
+{
+  "protected": [
+    "config/user/**",
+    "content/**",
+    "assets/**",
+    "public/**",
+    ".github/workflows/sync.yml"
+  ],
+  "generated": [
+    "public/assets/**",
+    "public/pinyin-match.js",
+    "public/script.js",
+    "public/menav-config.json",
+    "public/search-index.json",
+    "public/menav.svg",
+    "public/favicon.ico",
+    "public/.menav-snapshot-assets.json",
+    "dist/**",
+    "dev/**"
+  ],
+  "verification": {
+    "config": {
+      "globs": ["config/user/**/*.yml", "config/user/**/*.yaml"]
+    },
+    "build": {
+      "command": "npm run build"
+    },
+    "bookmarks": {
+      "html": "dist/index.html",
+      "pageId": "bookmarks"
+    },
+    "search": {
+      "index": "dist/search-index.json",
+      "pageId": "bookmarks"
+    }
+  }
+}

@@ -29,6 +29,7 @@
     "sync": "node -r ./scripts/register-ts.cjs ./scripts/sync.ts",
     "sync-articles": "node -r ./scripts/register-ts.cjs ./scripts/sync-articles.ts",
     "sync-projects": "node -r ./scripts/register-ts.cjs ./scripts/sync-projects.ts",
+    "sync:rehearsal": "node -r ./scripts/register-ts.cjs ./scripts/sync-rehearsal.ts",
     "import-bookmarks": "node -r ./scripts/register-ts.cjs src/bookmark-processor.ts",
     "test": "node -r ./scripts/register-ts.cjs ./scripts/test.ts",
     "lint": "node -r ./scripts/register-ts.cjs ./scripts/lint.ts",
