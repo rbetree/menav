@@ -19,6 +19,7 @@ const { showSearchResults } = require('./results-ui.ts') as {
     state: RuntimeState;
     searchTerm: string;
     matchedItems: RuntimeSearchIndexItem[];
+    totalMatches: number;
     searchResults: Map<string, HTMLElement[]>;
     searchSections: HTMLElement[];
     searchResultsPageElement: HTMLElement;
@@ -28,12 +29,18 @@ const { showSearchResults } = require('./results-ui.ts') as {
 const { loadBuildSearchIndex } = require('./search-index-loader.ts') as {
   loadBuildSearchIndex: (state: RuntimeState) => Promise<void>;
 };
+const { SEARCH_RESULT_LIMIT, normalizeSearchTerm, searchIndexItems } = require('./ranking.ts') as {
+  SEARCH_RESULT_LIMIT: number;
+  normalizeSearchTerm: (value: unknown) => string;
+  searchIndexItems: <T extends { title: string; description: string; searchText: string }>(
+    items: T[],
+    searchTerm: string,
+    options?: { limit?: number }
+  ) => { totalMatches: number; matchedItems: T[] };
+};
 const { SELECTORS, qs, qsa } =
   require('../../dom/selectors.ts') as typeof import('../../dom/selectors');
 const { safeGetItem, safeSetItem } = require('../storage.ts') as typeof import('../storage');
-
-// 卡片逐条创建，结果过多会拖慢渲染；超出部分不进入结果页
-const SEARCH_RESULT_LIMIT = 200;
 
 function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
   const {
@@ -60,11 +67,15 @@ function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
   const searchInputElement = searchInput;
   const searchBoxElement = searchBox;
   const searchResultsPageElement = searchResultsPage;
-  // 索引加载期间保留最后一次查询，加载完成后自动重跑，避免首次搜索漏结果
+  const retryButton = qs<HTMLButtonElement>(SELECTORS.searchRetryButton, searchResultsPageElement);
+  // 索引加载期间只保留最新非空查询，加载完成后回放，避免首次搜索漏结果
   let pendingSearchTerm = '';
+  // 每次查询、清空、切页或切引擎都会递增，用于丢弃过期的异步结果
+  let searchSequence = 0;
+  let failedSearchTerm = '';
 
   if (!state.searchIndex) {
-    state.searchIndex = { initialized: false, items: [] };
+    state.searchIndex = { status: 'idle', items: [] };
   }
   if (!state.currentSearchEngine) {
     state.currentSearchEngine = 'local';
@@ -74,64 +85,51 @@ function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
   }
   // 初始化搜索索引：只使用构建期 search-index.json，不再从页面卡片生成索引。
   function initSearchIndex(): void {
-    if (state.searchIndex.initialized || state.searchIndex.loading) return;
-    void loadBuildSearchIndex(state).then(() => {
-      const term = pendingSearchTerm;
-      pendingSearchTerm = '';
-      if (term) performSearch(term);
+    if (state.searchIndex.status !== 'idle') return;
+    void loadBuildSearchIndex(state);
+  }
+
+  function showSearchState(searchTerm: string): void {
+    showSearchResults({
+      state,
+      searchTerm,
+      matchedItems: [],
+      totalMatches: 0,
+      searchResults: new Map<string, HTMLElement[]>(),
+      searchSections,
+      searchResultsPageElement,
+      searchBoxElement,
     });
   }
 
-  // 搜索功能
-  function performSearch(searchTerm: string): void {
-    searchTerm = searchTerm.toLowerCase().trim();
-
-    // 索引加载期间先记住查询，加载完成后由 initSearchIndex 重跑
-    if (!state.searchIndex.initialized) {
-      pendingSearchTerm = searchTerm;
-      initSearchIndex();
-    }
-
-    // 如果搜索框为空，重置所有内容
-    if (!searchTerm) {
-      resetSearch();
-      return;
-    }
-
-    if (!state.isSearchActive) {
-      state.isSearchActive = true;
-    }
-
+  function runLocalSearch(searchTerm: string): void {
     try {
-      // 使用搜索索引进行搜索
-      const searchResults = new Map<string, HTMLElement[]>();
-      // 使用更高效的搜索算法
-      const matchedItems = state.searchIndex.items
-        .filter((item: RuntimeSearchIndexItem) => {
-          const text = item.searchText || `${item.title} ${item.description}`.toLowerCase();
-          const hasPinyinMatch =
-            typeof PinyinMatch !== 'undefined' &&
-            PinyinMatch &&
-            typeof PinyinMatch.match === 'function' &&
-            PinyinMatch.match(text, searchTerm);
-          return text.includes(searchTerm) || Boolean(hasPinyinMatch);
-        })
-        .slice(0, SEARCH_RESULT_LIMIT);
+      const { totalMatches, matchedItems } = searchIndexItems(state.searchIndex.items, searchTerm, {
+        limit: SEARCH_RESULT_LIMIT,
+      });
 
-      // 按页面分组结果
+      const searchResults = new Map<string, HTMLElement[]>();
+      const displayedItems: RuntimeSearchIndexItem[] = [];
+      const seenKeys = new Set<string>();
+
       matchedItems.forEach((item: RuntimeSearchIndexItem) => {
+        // 同一页面分组内去重，去重后的条目计入 200 张卡片上限
+        const key = `${item.pageId}\u0000${item.url}\u0000${item.title}`;
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        displayedItems.push(item);
         if (!searchResults.has(item.pageId)) {
           searchResults.set(item.pageId, []);
         }
         // 构建期索引用数据动态生成结果卡片，不再依赖原页面 DOM 克隆。
-        const card = createCardFromIndexItem(item);
-        searchResults.get(item.pageId)?.push(card);
+        searchResults.get(item.pageId)?.push(createCardFromIndexItem(item));
       });
 
       showSearchResults({
         state,
         searchTerm,
-        matchedItems,
+        matchedItems: displayedItems,
+        totalMatches,
         searchResults,
         searchSections,
         searchResultsPageElement,
@@ -142,6 +140,72 @@ function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
     }
   }
 
+  function requestSearchIndex(searchTerm: string): void {
+    const sequence = searchSequence;
+    const request = loadBuildSearchIndex(state);
+    showSearchState(searchTerm);
+    void request.then(() => {
+      if (sequence !== searchSequence) return;
+      if (!state.isSearchActive || state.currentSearchEngine !== 'local') return;
+      const latestTerm = pendingSearchTerm;
+      if (!latestTerm) return;
+      if (state.searchIndex.status === 'ready') {
+        failedSearchTerm = '';
+        runLocalSearch(latestTerm);
+        return;
+      }
+      // 失败只展示状态，等新词或重试按钮再发起请求，避免失败回调自动重入
+      failedSearchTerm = latestTerm;
+      showSearchState(latestTerm);
+    });
+  }
+
+  function retrySearchIndexLoad(): void {
+    if (state.searchIndex.status !== 'failed') return;
+    if (state.currentSearchEngine !== 'local') return;
+    const term = pendingSearchTerm || normalizeSearchTerm(searchInputElement.value);
+    if (!term) return;
+    pendingSearchTerm = term;
+    failedSearchTerm = '';
+    searchSequence += 1;
+    requestSearchIndex(term);
+  }
+
+  if (retryButton) {
+    retryButton.addEventListener('click', () => {
+      retrySearchIndexLoad();
+    });
+  }
+
+  // 搜索功能
+  function performSearch(searchTerm: string): void {
+    searchTerm = normalizeSearchTerm(searchTerm);
+
+    // 如果搜索框为空，重置所有内容
+    if (!searchTerm) {
+      resetSearch();
+      return;
+    }
+
+    if (!state.isSearchActive) {
+      state.isSearchActive = true;
+    }
+    pendingSearchTerm = searchTerm;
+    searchSequence += 1;
+
+    const status = state.searchIndex.status;
+    if (status === 'ready') {
+      failedSearchTerm = '';
+      runLocalSearch(searchTerm);
+      return;
+    }
+    if (status === 'failed' && searchTerm === failedSearchTerm) {
+      showSearchState(searchTerm);
+      return;
+    }
+    requestSearchIndex(searchTerm);
+  }
+
   const debouncedSearch = debounce(performSearch, 300);
 
   // 重置搜索状态
@@ -149,6 +213,8 @@ function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
     // 取消挂起的防抖搜索：页面切换/清空输入时，避免挂起任务稍后仍触发本地搜索覆盖当前页面
     debouncedSearch.cancel();
     pendingSearchTerm = '';
+    failedSearchTerm = '';
+    searchSequence += 1;
     if (!state.isSearchActive) return;
 
     state.isSearchActive = false;
@@ -173,6 +239,7 @@ function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
 
           // 移除搜索状态样式
           searchBoxElement.classList.remove('has-results', 'no-results');
+          if (retryButton) retryButton.hidden = true;
 
           // 恢复到当前激活的页面
           const currentActiveNav = qs(SELECTORS.navItemActive);
@@ -206,7 +273,17 @@ function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
   searchInputElement.addEventListener('input', (e: Event) => {
     // 只有在选择了本地搜索时，才在输入时实时显示本地搜索结果
     if (state.currentSearchEngine === 'local') {
-      debouncedSearch((e.target as HTMLInputElement).value);
+      const value = (e.target as HTMLInputElement).value;
+      const normalizedValue = normalizeSearchTerm(value);
+      if (!normalizedValue) {
+        debouncedSearch.cancel();
+        resetSearch();
+        return;
+      }
+      // 输入变化立即记为最新查询，使加载完成时只回放最新词并丢弃旧异步结果
+      pendingSearchTerm = normalizedValue;
+      searchSequence += 1;
+      debouncedSearch(value);
     } else {
       // 对于非本地搜索，重置之前的本地搜索结果（如果有）
       if (state.isSearchActive) {
@@ -347,12 +424,8 @@ function initSearch(state: RuntimeState, dom: RuntimeDom): RuntimeSearchApi {
 
         // 更新当前搜索引擎
         if (engine && searchEngines[engine]) {
-          // 引擎变更时取消挂起的本地搜索，避免切换后仍触发 performSearch
+          // 引擎变更时取消挂起搜索并丢弃加载中的旧查询，避免切换后仍展示本地结果
           if (state.currentSearchEngine !== engine) {
-            debouncedSearch.cancel();
-          }
-          // 如果搜索引擎变更，且之前有活跃的本地搜索结果，重置搜索状态
-          if (state.currentSearchEngine !== engine && state.isSearchActive) {
             resetSearch();
           }
 

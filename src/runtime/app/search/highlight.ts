@@ -1,9 +1,29 @@
 const { SELECTORS, qs } = require('../../dom/selectors.ts') as typeof import('../../dom/selectors');
 
+type TextHighlightRange = {
+  start: number;
+  end: number;
+};
+
+function findTextHighlightRanges(text: string, searchTerm: string): TextHighlightRange[] {
+  if (!text || !searchTerm) return [];
+  const lowerText = text.toLowerCase();
+  const lowerTerm = searchTerm.toLowerCase();
+  if (!lowerTerm) return [];
+
+  const ranges: TextHighlightRange[] = [];
+  let fromIndex = 0;
+  while (fromIndex <= lowerText.length - lowerTerm.length) {
+    const index = lowerText.indexOf(lowerTerm, fromIndex);
+    if (index < 0) break;
+    ranges.push({ start: index, end: index + lowerTerm.length - 1 });
+    fromIndex = index + lowerTerm.length;
+  }
+  return ranges;
+}
+
 module.exports = function highlightSearchTerm(card: HTMLElement | null, searchTerm: string): void {
   if (!card || !searchTerm) return;
-
-  const escapeRegExp = (string: string): string => string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   try {
     // 兼容 projects repo 卡片：title/desc 不一定是 h3/p
@@ -39,35 +59,26 @@ module.exports = function highlightSearchTerm(card: HTMLElement | null, searchTe
       if (!element) return;
 
       const rawText = element.textContent || '';
-      const lowerText = rawText.toLowerCase();
       if (!rawText) return;
 
-      if (lowerText.includes(searchTerm)) {
-        const regex = new RegExp(`(${escapeRegExp(searchTerm)})`, 'gi');
+      const ranges = findTextHighlightRanges(rawText, searchTerm);
+      if (ranges.length > 0) {
         const fragment = document.createDocumentFragment();
         let lastIndex = 0;
-        let match: RegExpExecArray | null;
 
-        while ((match = regex.exec(rawText)) !== null) {
-          if (match.index > lastIndex) {
-            fragment.appendChild(
-              document.createTextNode(rawText.substring(lastIndex, match.index))
-            );
+        ranges.forEach(({ start, end }) => {
+          if (start > lastIndex) {
+            fragment.appendChild(document.createTextNode(rawText.slice(lastIndex, start)));
           }
-
           const span = document.createElement('span');
           span.className = 'highlight';
-          span.textContent = match[0];
+          span.textContent = rawText.slice(start, end + 1);
           fragment.appendChild(span);
-
-          lastIndex = match.index + match[0].length;
-
-          // 防止无限循环
-          if (regex.lastIndex === 0) break;
-        }
+          lastIndex = end + 1;
+        });
 
         if (lastIndex < rawText.length) {
-          fragment.appendChild(document.createTextNode(rawText.substring(lastIndex)));
+          fragment.appendChild(document.createTextNode(rawText.slice(lastIndex)));
         }
 
         while (element.firstChild) {
@@ -92,3 +103,5 @@ module.exports = function highlightSearchTerm(card: HTMLElement | null, searchTe
     console.error('Error highlighting search term');
   }
 };
+
+module.exports.findTextHighlightRanges = findTextHighlightRanges;

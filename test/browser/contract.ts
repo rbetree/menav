@@ -1068,6 +1068,528 @@ async function runFontsContract(browser, baseUrl, distDir) {
   }
 }
 
+function makeSearchIndexPayload(items) {
+  return JSON.stringify({
+    schemaVersion: 1,
+    generatedAt: '2026-01-01T00:00:00.000Z',
+    items,
+  });
+}
+
+function makeSearchIndexItem({ pageId = 'common', title, description = '' }) {
+  return {
+    pageId,
+    title,
+    description,
+    url: `https://example.com/${encodeURIComponent(title)}`,
+    icon: 'fas fa-link',
+    type: 'site',
+    searchText: `${title} ${description}`.trim().toLowerCase(),
+  };
+}
+
+async function runSearchRankingContract(browser, baseUrl) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const items = [];
+  for (let i = 1; i <= 2999; i += 1) {
+    const suffix = String(i).padStart(4, '0');
+    items.push(
+      makeSearchIndexItem({
+        pageId: i % 2 === 0 ? 'projects' : 'common',
+        title: `文档工具 ${suffix}`,
+        description: '文档工具集合',
+      })
+    );
+  }
+  items.push(makeSearchIndexItem({ pageId: 'articles', title: '文档', description: '精确匹配' }));
+
+  await page.route('**/search-index.json*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: makeSearchIndexPayload(items),
+    })
+  );
+
+  try {
+    await openPage(page, baseUrl, '/');
+    await page.fill('#search', '文档');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#search-results .site-card').length === 200,
+      null,
+      { timeout: 10000 }
+    );
+
+    const state = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('#search-results .site-card')];
+      const visibleSections = [...document.querySelectorAll('#search-results .search-section')]
+        .filter((section) => section.style.display === 'block')
+        .map((section) => section.getAttribute('data-section'));
+      const subtitle = document.querySelector('#search-results .subtitle');
+      return {
+        firstCardName: cards[0]?.getAttribute('data-name') || '',
+        firstCardSection: cards[0]?.closest('.search-section')?.getAttribute('data-section') || '',
+        cardCount: cards.length,
+        allMatch: cards.every((card) => (card.getAttribute('data-name') || '').includes('文档')),
+        visibleSections,
+        subtitleText: subtitle?.textContent || '',
+        subtitleRole: subtitle?.getAttribute('role') || '',
+        subtitleLive: subtitle?.getAttribute('aria-live') || '',
+        resultsActive:
+          document.querySelector('#search-results')?.classList.contains('active') || false,
+      };
+    });
+
+    assert.equal(state.firstCardName, '文档', '精确项应排首位');
+    assert.equal(state.firstCardSection, 'articles', '最佳匹配所在分组应先显示');
+    assert.equal(state.cardCount, 200, '只应创建前 200 张卡片');
+    assert.equal(state.allMatch, true);
+    assert.equal(state.visibleSections[0], 'articles', '分组顺序不应打乱最佳结果');
+    assert.ok(
+      state.visibleSections.includes('common') && state.visibleSections.includes('projects'),
+      '结果应跨页面分组'
+    );
+    assert.match(state.subtitleText, /共找到 3,000 条，先显示 200 条/);
+    assert.equal(state.subtitleRole, 'status');
+    assert.equal(state.subtitleLive, 'polite');
+    assert.equal(state.resultsActive, true);
+  } finally {
+    await context.close();
+  }
+}
+
+async function runSearchIndexRetryContract(browser, baseUrl) {
+  const payload = makeSearchIndexPayload([
+    makeSearchIndexItem({ title: '知乎', description: '中文问答' }),
+    makeSearchIndexItem({ title: '文档工具', description: '办公文档' }),
+  ]);
+
+  // 首次 503 后输入新词，再次请求成功并展示最新查询
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let requests = 0;
+    await page.route('**/search-index.json*', async (route) => {
+      requests += 1;
+      if (requests === 1) {
+        await route.fulfill({ status: 503, contentType: 'text/plain', body: 'unavailable' });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: payload });
+    });
+
+    try {
+      await openPage(page, baseUrl, '/');
+      await page.fill('#search', '知乎');
+      await page.waitForFunction(
+        () =>
+          (document.querySelector('#search-results .subtitle')?.textContent || '').includes(
+            '搜索索引加载失败'
+          ),
+        null,
+        { timeout: 10000 }
+      );
+      assert.equal(requests, 1, '失败后不应自动重入请求');
+      const failedState = await page.evaluate(() => ({
+        subtitle: document.querySelector('#search-results .subtitle')?.textContent || '',
+        retryHidden: document.querySelector('.search-retry-btn')?.hidden ?? true,
+        cards: document.querySelectorAll('#search-results .site-card').length,
+      }));
+      assert.match(failedState.subtitle, /搜索索引加载失败/);
+      assert.equal(failedState.retryHidden, false, '失败后应显示重试按钮');
+      assert.equal(failedState.cards, 0);
+
+      await page.fill('#search', '文档');
+      await page.waitForFunction(
+        () => document.querySelectorAll('#search-results .site-card').length === 1,
+        null,
+        { timeout: 10000 }
+      );
+      assert.equal(requests, 2, '新搜索词应触发再次请求');
+      const recovered = await page.evaluate(() => ({
+        name: document.querySelector('#search-results .site-card')?.getAttribute('data-name') || '',
+        subtitle: document.querySelector('#search-results .subtitle')?.textContent || '',
+        retryHidden: document.querySelector('.search-retry-btn')?.hidden ?? true,
+      }));
+      assert.equal(recovered.name, '文档工具');
+      assert.match(recovered.subtitle, /共找到 1 条匹配项/);
+      assert.equal(recovered.retryHidden, true);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 失败后点击重试按钮，回放最新查询
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let requests = 0;
+    await page.route('**/search-index.json*', async (route) => {
+      requests += 1;
+      if (requests === 1) {
+        await route.fulfill({ status: 503, contentType: 'text/plain', body: 'unavailable' });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: payload });
+    });
+
+    try {
+      await openPage(page, baseUrl, '/');
+      await page.fill('#search', '知乎');
+      await page.waitForFunction(
+        () =>
+          (document.querySelector('#search-results .subtitle')?.textContent || '').includes(
+            '搜索索引加载失败'
+          ),
+        null,
+        { timeout: 10000 }
+      );
+      await page.click('.search-retry-btn');
+      await page.waitForFunction(
+        () => document.querySelectorAll('#search-results .site-card').length === 1,
+        null,
+        { timeout: 10000 }
+      );
+      const recovered = await page.evaluate(() => ({
+        name: document.querySelector('#search-results .site-card')?.getAttribute('data-name') || '',
+        subtitle: document.querySelector('#search-results .subtitle')?.textContent || '',
+      }));
+      assert.equal(requests, 2, '点击重试按钮应再次请求');
+      assert.equal(recovered.name, '知乎');
+      assert.match(recovered.subtitle, /共找到 1 条匹配项/);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+async function runSearchStaleQueryContract(browser, baseUrl) {
+  const payload = makeSearchIndexPayload([
+    makeSearchIndexItem({ title: '工具甲' }),
+    makeSearchIndexItem({ title: '工具乙' }),
+  ]);
+
+  function createGatedRoute() {
+    let releaseGate;
+    const gate = new Promise((resolve) => {
+      releaseGate = resolve;
+    });
+    let requests = 0;
+    const handler = async (route) => {
+      requests += 1;
+      await gate;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: payload });
+    };
+    return {
+      handler,
+      release: () => releaseGate(),
+      getRequests: () => requests,
+    };
+  }
+
+  // 加载中连续输入，只回放最新非空查询并共用请求
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const gated = createGatedRoute();
+    await page.route('**/search-index.json*', gated.handler);
+
+    try {
+      await openPage(page, baseUrl, '/');
+      await page.fill('#search', '工具甲');
+      await page.waitForFunction(
+        () =>
+          (document.querySelector('#search-results .subtitle')?.textContent || '').includes(
+            '搜索索引加载中'
+          ),
+        null,
+        { timeout: 10000 }
+      );
+      assert.equal(gated.getRequests(), 1);
+      await page.fill('#search', '工具乙');
+      await page.waitForTimeout(400);
+      assert.equal(gated.getRequests(), 1, '加载中应共用进行中的请求');
+
+      gated.release();
+      await page.waitForFunction(
+        () => document.querySelectorAll('#search-results .site-card').length === 1,
+        null,
+        { timeout: 10000 }
+      );
+      const state = await page.evaluate(() => ({
+        name: document.querySelector('#search-results .site-card')?.getAttribute('data-name') || '',
+        input: document.getElementById('search')?.value || '',
+        subtitle: document.querySelector('#search-results .subtitle')?.textContent || '',
+      }));
+      assert.equal(state.name, '工具乙', '加载完成后只回放最新查询');
+      assert.equal(state.input, '工具乙');
+      assert.match(state.subtitle, /共找到 1 条匹配项/);
+      assert.equal(gated.getRequests(), 1);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 清空输入后丢弃加载中的过期结果
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const gated = createGatedRoute();
+    await page.route('**/search-index.json*', gated.handler);
+
+    try {
+      await openPage(page, baseUrl, '/');
+      await page.fill('#search', '工具');
+      await page.waitForFunction(
+        () =>
+          (document.querySelector('#search-results .subtitle')?.textContent || '').includes(
+            '搜索索引加载中'
+          ),
+        null,
+        { timeout: 10000 }
+      );
+      await page.fill('#search', '');
+      gated.release();
+      await page.waitForTimeout(400);
+      const state = await page.evaluate(() => ({
+        resultsActive:
+          document.querySelector('#search-results')?.classList.contains('active') || false,
+        cards: document.querySelectorAll('#search-results .site-card').length,
+      }));
+      assert.equal(state.resultsActive, false, '清空后不应展示过期结果');
+      assert.equal(state.cards, 0);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 切页后丢弃加载中的过期结果
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const gated = createGatedRoute();
+    await page.route('**/search-index.json*', gated.handler);
+
+    try {
+      await openPage(page, baseUrl, '/');
+      await page.fill('#search', '工具');
+      await page.waitForFunction(
+        () =>
+          (document.querySelector('#search-results .subtitle')?.textContent || '').includes(
+            '搜索索引加载中'
+          ),
+        null,
+        { timeout: 10000 }
+      );
+      await page.evaluate(() => {
+        document.querySelector('.nav-item[data-page="projects"]')?.click();
+      });
+      await waitForRouteState(page, { pageId: 'projects' });
+      gated.release();
+      await page.waitForTimeout(400);
+      const state = await page.evaluate(() => ({
+        activePageId: document.querySelector('.page.active')?.id || '',
+        resultsActive:
+          document.querySelector('#search-results')?.classList.contains('active') || false,
+        cards: document.querySelectorAll('#search-results .site-card').length,
+      }));
+      assert.equal(state.activePageId, 'projects');
+      assert.equal(state.resultsActive, false, '切页后不应展示过期结果');
+      assert.equal(state.cards, 0);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 切引擎后丢弃加载中的过期结果
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const gated = createGatedRoute();
+    await page.route('**/search-index.json*', gated.handler);
+
+    try {
+      await openPage(page, baseUrl, '/');
+      await page.fill('#search', '工具');
+      await page.waitForFunction(
+        () =>
+          (document.querySelector('#search-results .subtitle')?.textContent || '').includes(
+            '搜索索引加载中'
+          ),
+        null,
+        { timeout: 10000 }
+      );
+      await page.evaluate(() => {
+        document.querySelector('.search-engine-option[data-engine="google"]')?.click();
+      });
+      gated.release();
+      await page.waitForTimeout(400);
+      const state = await page.evaluate(() => ({
+        resultsActive:
+          document.querySelector('#search-results')?.classList.contains('active') || false,
+        cards: document.querySelectorAll('#search-results .site-card').length,
+        engine: localStorage.getItem('searchEngine') || '',
+      }));
+      assert.equal(state.engine, 'google');
+      assert.equal(state.resultsActive, false, '切引擎后不应展示过期结果');
+      assert.equal(state.cards, 0);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+async function runSearchHighlightContract(browser, baseUrl) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const xssTitle = '文档 <img src=x onerror="window.__searchXss=1"> 工具';
+  const xssDescription = '<b>描述</b>';
+  const payload = makeSearchIndexPayload([
+    makeSearchIndexItem({ title: xssTitle, description: xssDescription }),
+  ]);
+  await page.route('**/search-index.json*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: payload })
+  );
+
+  try {
+    await openPage(page, baseUrl, '/');
+    await page.fill('#search', '文档');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#search-results .site-card').length === 1,
+      null,
+      { timeout: 10000 }
+    );
+
+    const highlighted = await page.evaluate(() => {
+      const card = document.querySelector('#search-results .site-card');
+      const title = card?.querySelector('h3') || null;
+      const description = card?.querySelector('p') || null;
+      return {
+        titleText: title?.textContent || '',
+        titleHasInjected: Boolean(title?.querySelector('img, b, script')),
+        descriptionText: description?.textContent || '',
+        descriptionHasInjected: Boolean(description?.querySelector('b, img, script')),
+        highlightText: title?.querySelector('.highlight')?.textContent || '',
+        xss: window.__searchXss,
+      };
+    });
+    assert.equal(highlighted.titleText, xssTitle, '标题应保持纯文本');
+    assert.equal(highlighted.titleHasInjected, false, '标题不应注入 HTML 元素');
+    assert.equal(highlighted.descriptionText, xssDescription, '描述应保持纯文本');
+    assert.equal(highlighted.descriptionHasInjected, false, '描述不应注入 HTML 元素');
+    assert.equal(highlighted.highlightText, '文档');
+    assert.equal(highlighted.xss, undefined, '标题中的脚本不应执行');
+
+    await page.fill('#search', '不存在的匹配词');
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('#search-results .subtitle')?.textContent || '') ===
+        '未找到匹配的结果',
+      null,
+      { timeout: 10000 }
+    );
+    const noMatch = await page.evaluate(() => ({
+      cards: document.querySelectorAll('#search-results .site-card').length,
+      hasResults: document.querySelector('.search-box')?.classList.contains('has-results') || false,
+      noResults: document.querySelector('.search-box')?.classList.contains('no-results') || false,
+      subtitleRole: document.querySelector('#search-results .subtitle')?.getAttribute('role') || '',
+      subtitleLive:
+        document.querySelector('#search-results .subtitle')?.getAttribute('aria-live') || '',
+    }));
+    assert.equal(noMatch.cards, 0);
+    assert.equal(noMatch.hasResults, false);
+    assert.equal(noMatch.noResults, true);
+    assert.equal(noMatch.subtitleRole, 'status');
+    assert.equal(noMatch.subtitleLive, 'polite');
+  } finally {
+    await context.close();
+  }
+}
+
+async function runSearchKeyboardContract(browser, baseUrl) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await openPage(page, baseUrl, '/');
+    await page.focus('.search-engine-toggle');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(
+      () => document.querySelector('.search-engine-dropdown')?.classList.contains('active'),
+      null,
+      { timeout: 10000 }
+    );
+    assert.equal(
+      await page.evaluate(
+        () => document.querySelector('.search-engine-toggle')?.getAttribute('aria-expanded') || ''
+      ),
+      'true'
+    );
+
+    await page.keyboard.press('ArrowDown');
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute('data-engine') || ''),
+      'local'
+    );
+    await page.keyboard.press('ArrowDown');
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute('data-engine') || ''),
+      'google'
+    );
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(
+      () => (document.querySelector('.search-engine-label')?.textContent || '') === 'Google',
+      null,
+      { timeout: 10000 }
+    );
+    const selected = await page.evaluate(() => ({
+      engine: localStorage.getItem('searchEngine') || '',
+      expanded:
+        document.querySelector('.search-engine-toggle')?.getAttribute('aria-expanded') || '',
+      focusReturned: document.activeElement?.classList.contains('search-engine-toggle') || false,
+      activeOption:
+        document.querySelector('.search-engine-option.active')?.getAttribute('data-engine') || '',
+    }));
+    assert.equal(selected.engine, 'google');
+    assert.equal(selected.expanded, 'false');
+    assert.equal(selected.focusReturned, true, '选择后焦点应回到引擎按钮');
+    assert.equal(selected.activeOption, 'google');
+
+    await page.keyboard.press('Control+k');
+    assert.equal(await page.evaluate(() => document.activeElement?.id || ''), 'search');
+
+    await page.evaluate(() => {
+      document.querySelector('.search-engine-option[data-engine="local"]')?.click();
+    });
+    await page.waitForFunction(
+      () => (document.querySelector('.search-engine-label')?.textContent || '') === '本地',
+      null,
+      { timeout: 10000 }
+    );
+    await page.fill('#search', '知乎');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#search-results .site-card').length > 0,
+      null,
+      { timeout: 10000 }
+    );
+    const cardFocus = await page.evaluate(() => {
+      const card = document.querySelector('#search-results .site-card');
+      if (!(card instanceof HTMLElement)) return { available: false, focused: false, href: '' };
+      card.focus();
+      return {
+        available: true,
+        focused: document.activeElement === card,
+        href: card.getAttribute('href') || '',
+      };
+    });
+    assert.equal(cardFocus.available, true);
+    assert.equal(cardFocus.focused, true, '结果卡片应可键盘聚焦');
+    assert.ok(cardFocus.href);
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   const elapsedMs = startTimer();
   const repoRoot = path.resolve(__dirname, '..', '..');
@@ -1106,6 +1628,11 @@ async function main() {
     await runStorageFailureContract(browser, baseUrl);
     await runPinyinLazyContract(browser, baseUrl);
     await runFontsContract(browser, baseUrl, distDir);
+    await runSearchRankingContract(browser, baseUrl);
+    await runSearchIndexRetryContract(browser, baseUrl);
+    await runSearchStaleQueryContract(browser, baseUrl);
+    await runSearchHighlightContract(browser, baseUrl);
+    await runSearchKeyboardContract(browser, baseUrl);
     await assertNoConsoleErrors(messages);
 
     log.ok('完成', { ms: elapsedMs(), url: baseUrl });

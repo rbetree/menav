@@ -11,23 +11,31 @@ type SearchResultsUiOptions = {
   state: RuntimeState;
   searchTerm: string;
   matchedItems: RuntimeSearchIndexItem[];
+  totalMatches: number;
   searchResults: Map<string, HTMLElement[]>;
   searchSections: HTMLElement[];
   searchResultsPageElement: HTMLElement;
   searchBoxElement: HTMLElement;
 };
 
+function formatMatchCount(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
 function showSearchResults(options: SearchResultsUiOptions): void {
   const {
     state,
     searchTerm,
     matchedItems,
+    totalMatches,
     searchResults,
     searchSections,
     searchResultsPageElement,
     searchBoxElement,
   } = options;
   const hasResults = matchedItems.length > 0;
+  // 在调度帧前取状态，避免异步加载完成后旧帧按新状态渲染
+  const status = state.searchIndex.status;
 
   requestAnimationFrame(() => {
     try {
@@ -60,6 +68,8 @@ function showSearchResults(options: SearchResultsUiOptions): void {
 
               grid.appendChild(fragment);
               section.style.display = 'block';
+              // Map 按最佳匹配所在页插入，移到末尾使最佳结果所在分组先显示
+              searchResultsPageElement.appendChild(section);
             }
           } catch (gridError) {
             console.error('Error updating search results grid');
@@ -78,14 +88,25 @@ function showSearchResults(options: SearchResultsUiOptions): void {
 
       const subtitle = searchResultsPageElement.querySelector('.subtitle');
       if (subtitle) {
-        const emptyMessage = state.searchIndex.loading
-          ? '搜索索引加载中，请稍后再试'
-          : state.searchIndex.error
-            ? '搜索索引加载失败，请重新运行构建或刷新页面'
-            : '未找到匹配的结果';
-        subtitle.textContent = hasResults
-          ? `在所有页面中找到 ${matchedItems.length} 个匹配项`
-          : emptyMessage;
+        if (hasResults) {
+          subtitle.textContent =
+            totalMatches > matchedItems.length
+              ? `共找到 ${formatMatchCount(totalMatches)} 条，先显示 ${formatMatchCount(matchedItems.length)} 条`
+              : `共找到 ${formatMatchCount(totalMatches)} 条匹配项`;
+        } else if (status === 'loading') {
+          subtitle.textContent = '搜索索引加载中，请稍后再试';
+        } else if (status === 'failed') {
+          subtitle.textContent = '搜索索引加载失败，请点击重试';
+        } else {
+          subtitle.textContent = '未找到匹配的结果';
+        }
+      }
+
+      const retryButton = searchResultsPageElement.querySelector<HTMLButtonElement>(
+        SELECTORS.searchRetryButton
+      );
+      if (retryButton) {
+        retryButton.hidden = status !== 'failed';
       }
 
       searchBoxElement.classList.toggle('has-results', hasResults);
