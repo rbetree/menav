@@ -11,7 +11,8 @@ Astro 现代化迁移已完成；以下是重构后的核心边界：
 - `src/components`：Astro 组件，负责导航、分类、分组、站点卡片、首页仪表盘等 DOM 输出。
 - `src/lib`：构建期核心能力，包含正式库入口、配置加载、`site-model`、缓存读取、Markdown 渲染、字体 HTML、搜索索引和安全工具。
 - `src/lib/site-model`：单一站点模型层。`buildSiteModel()` 只消费已解析配置与外部数据，不直接读 Markdown、缓存或文件系统。
-- `src/lib/bookmarks`：书签导入的 parser、icons、serializer、writer；`src/bookmark-processor.ts` 只负责 CLI 编排。
+- `src/lib/bookmarks`：书签导入的 parser、icons、serializer、writer、导入规则与差异计算、本地预览存储与服务；`src/bookmark-processor.ts` 只负责 CLI 编排。
+- `src/local-import-preview`：本地可视化书签导入页面（HTML/CSS/浏览器脚本与解析 Worker），由 `scripts/bookmark-import-preview.ts` 启动的本地服务打包并提供，不进入静态站点构建产物。
 - `src/runtime`：浏览器端运行时，负责搜索、主题、侧边栏、路由、Todo、tooltip 和运行时配置读取。
 - `src/bookmark-processor.ts`：浏览器书签导入 CLI，负责选择 HTML 文件、调用书签模块、写入书签页并补充导航。
 - `src/lib/config/init.ts`：用户配置初始化，供 `npm run init-config` 和书签导入复用。
@@ -27,6 +28,7 @@ npm run dev:astro
 npm run init-config
 npm run init-config -- --template minimal
 npm run config:doctor
+npm run import-preview
 npm run build
 npm run check
 npm run check:fast
@@ -48,7 +50,7 @@ npm run test:browser
 
 `npm run dev:astro` 会先运行 `scripts/prepare-astro-public.ts` 并启动 runtime esbuild watch，然后通过 Astro dev server 提供组件级快速刷新。它监听 `config/`、`assets/` 和数据准备相关 `src/lib/*` 目录，变更后重新准备 `public/` 资源；默认 `npm run dev` 仍保留为构建后静态服务。
 
-`npm run check` 默认等同于 `npm run check:fast`，覆盖 JS 语法与 Astro 检查、`test/**/*.node-test.ts` 单元测试、构建、最终审计和 TypeScript 类型检查，不启动真实浏览器。`npm run check:browser` 会先构建，再通过 `scripts/test-browser.ts` 启动本地 `dist/` 静态服务，并执行 `test/browser/contract.ts` 覆盖真实浏览器中的路由、运行时配置注入、关键 `data-*`、主题和搜索契约。
+`npm run check` 默认等同于 `npm run check:fast`，覆盖 JS 语法与 Astro 检查、`test/**/*.node-test.ts` 单元测试、构建、最终审计和 TypeScript 类型检查，不启动真实浏览器。`npm run check:browser` 会先构建，再通过 `scripts/test-browser.ts` 启动本地 `dist/` 静态服务，并执行 `test/browser/contract.ts` 覆盖真实浏览器中的路由、运行时配置注入、关键 `data-*`、主题和搜索契约；随后执行 `test/browser/local-import.ts` 覆盖本地书签导入预览的无外发请求、目录勾选、重复与差异预览、下载、应用与撤销。
 
 ## 运行时契约
 

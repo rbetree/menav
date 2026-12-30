@@ -6,11 +6,21 @@ type BookmarksData = {
   categories: unknown[];
 };
 
-function generateBookmarksYaml(bookmarks: BookmarksData): string | null {
+type SerializeOptions = {
+  deterministic?: boolean;
+  title?: string;
+  subtitle?: string;
+  template?: string;
+};
+
+function generateBookmarksYaml(
+  bookmarks: BookmarksData,
+  options: SerializeOptions = {}
+): string | null {
   const bookmarksPage = {
-    title: '我的书签',
-    subtitle: '从浏览器导入的书签收藏',
-    template: 'bookmarks',
+    title: options.title ?? '我的书签',
+    subtitle: options.subtitle ?? '从浏览器导入的书签收藏',
+    template: options.template ?? 'bookmarks',
     categories: bookmarks.categories,
   };
 
@@ -20,7 +30,11 @@ function generateBookmarksYaml(bookmarks: BookmarksData): string | null {
     quotingType: '"',
   });
 
-  const deterministic = process.env.MENAV_BOOKMARKS_DETERMINISTIC === '1';
+  const deterministic =
+    options.deterministic ??
+    (typeof process !== 'undefined' &&
+      typeof process.env !== 'undefined' &&
+      process.env.MENAV_BOOKMARKS_DETERMINISTIC === '1');
   const timestampLine = deterministic
     ? ''
     : `# 由bookmark-processor.ts生成于 ${new Date().toISOString()}\n`;
@@ -33,4 +47,4 @@ ${yamlString}`;
 }
 
 export { generateBookmarksYaml };
-export type { BookmarksData };
+export type { BookmarksData, SerializeOptions };

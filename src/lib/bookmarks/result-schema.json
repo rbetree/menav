@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "defaultResultFile": "dev/bookmark-import-result.json",
+  "statuses": ["pending", "skipped", "succeeded", "failed"],
+  "countKeys": ["valid", "skipped", "truncated"],
+  "outputKeys": ["bookmarksYml", "siteYml"]
+}

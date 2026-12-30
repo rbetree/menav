@@ -107,6 +107,7 @@ npm run dev              # 同步缓存、构建并启动本地预览（默认 h
 npm run dev:offline      # 离线启动本地预览（不刷新 RSS / GitHub 缓存）
 npm run dev:astro        # Astro 开发模式（组件热更新）
 npm run import-bookmarks # 将 bookmarks/*.html 转换为 config/user/pages/bookmarks.yml
+npm run import-preview   # 本地可视化预览书签导入：勾选目录、预览差异、下载 YAML/配置包或应用/撤销
 npm run build            # 离线构建静态产物到 dist/
 npm run sync             # 刷新 RSS、projects 仓库统计与贡献热力图缓存
 npm run check            # 提交前快速检查（等同于 check:fast）
@@ -135,7 +136,7 @@ npm run check:browser    # 真实浏览器契约测试（需先安装 Playwright
 - **[安装与部署指南](docs/install.md)**：GitHub Pages、Docker、自有服务器、第三方 CI/CD 与 Cloudflare 动态后端完整安装步骤
 - **[AI 安装指南](docs/ai-install.md)**：给 Claude Code / Cursor / Gemini CLI 的安装规范、工具准备与安全边界
 - **[配置指南](docs/configuration.md)**：`site.yml`、`pages/*.yml`、完全替换策略、多层级分类与 Markdown 内容页
-- **[书签导入指南](docs/bookmarks.md)**：浏览器书签 HTML 导出、导入命令、确定性输出与 MarksVault 扩展集成
+- **[书签导入指南](docs/bookmarks.md)**：浏览器书签 HTML 导出、本地可视化预览与导出、导入命令、确定性输出与 MarksVault 扩展集成
 - **[动态后端运维手册](docs/backend.md)**：Worker + D1 + Access + Pages 的数据契约、版本发布、回滚与故障排查
 - **[开发与架构说明](docs/development.md)**：Astro 单页架构、构建流程、运行时契约、CSS 模块化与测试命令
 - **[个人仓库同步演练](docs/sync-rehearsal.md)**：保护范围、升级演练、冲突停止、验证与回退流程

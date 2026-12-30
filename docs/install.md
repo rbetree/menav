@@ -36,7 +36,7 @@ npm run init-config -- --template minimal
 - 兼容路径 `npm run init-config` 会在 `config/user/` 不存在时从 `config/_default/` 复制完整示例配置；若已存在则跳过，不会覆盖或补齐缺失文件。
 - 配置有疑问时运行 `npm run config:doctor`（只读）查看文件、字段、关联 `navigation.id`、原因与最小修复片段。
 - **重要**：配置采用**完全替换策略**（不合并），一旦存在 `config/user/`，构建会完全忽略 `config/_default/`，请勿直接修改 `config/_default/`。
-- 可选导入书签：将浏览器导出的**一份** HTML 放入 `bookmarks/`，运行 `npm run import-bookmarks`（需确定性输出时加 `MENAV_BOOKMARKS_DETERMINISTIC=1`）。无输入时跳过并返回退出码 0；空白、空 `<DL>`、多份文件、子目录候选或符号链接会明确失败且不改动原配置，结果写入 `dev/bookmark-import-result.json`。CLI 默认保留原输入，`npm run dev` 不会自动处理书签。详见[书签导入指南](bookmarks.md)。
+- 可选导入书签：将浏览器导出的**一份** HTML 放入 `bookmarks/`，运行 `npm run import-bookmarks`（需确定性输出时加 `MENAV_BOOKMARKS_DETERMINISTIC=1`）。无输入时跳过并返回退出码 0；空白、空 `<DL>`、多份文件、子目录候选或符号链接会明确失败且不改动原配置，结果写入 `dev/bookmark-import-result.json`。CLI 默认保留原输入，`npm run dev` 不会自动处理书签。也可以先运行 `npm run import-preview` 在本机浏览器预览、勾选目录、查看差异并下载 YAML/配置包或应用与撤销。详见[书签导入指南](bookmarks.md)。
 
 启动本地预览或构建：
 
