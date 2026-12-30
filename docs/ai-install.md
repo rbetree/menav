@@ -1,126 +1,86 @@
 # AI 安装指南
 
-本文件供具备文件读写与终端执行能力的 AI 编程工具阅读。人类安装步骤见 [安装与部署指南](install.md)。
+给能读写文件并执行终端命令的 AI 使用。人类操作步骤见 [安装与部署指南](install.md)。本文件只规定如何读取目标、识别已有环境、执行与验证；具体命令以 install.md 与 [动态后端手册](backend.md) 为准，不要凭记忆补充仓库里不存在的命令或配置项。
 
-如果当前目录不是 MeNav 仓库，先读远程仓库的 `docs/ai-install.md` 与 `docs/install.md`；选定形态后再决定 fork（部署到个人仓库）或 git clone（仅本地/Docker）。如果已经 clone 主仓库，后续要个人部署时用 `gh repo fork --remote` 把 origin 切到用户仓库；不要假设本地已有仓库。
+## 先判断目标
 
-## 一、你的任务
+| 用户想做什么     | 只读这些章节                                           | 完成标准                                     |
+| ---------------- | ------------------------------------------------------ | -------------------------------------------- |
+| 本地预览、改配置 | 本文「本地预览」与 [配置指南](configuration.md)        | 首页与书签页可打开，能搜到指定链接，构建成功 |
+| 发布静态站       | 本文「静态发布」与 [install.md](install.md)            | 实际线上地址可访问，页面与搜索正确           |
+| 用网页编辑并发布 | 本文「Cloudflare 在线后台」与 [backend.md](backend.md) | 管理台可登录，首发后 `backend:verify` 通过   |
+| 仅使用预构建镜像 | [install.md 的 Docker 章节](install.md#24-docker)      | 容器可访问，并说明镜像自带的是示例站         |
+| 只导入书签       | [书签导入指南](bookmarks.md)                           | 输入只有一份，结果文件与预期一致             |
 
-协助用户安装和配置 MeNav。先读本文件，再按下方顺序读取项目文档；不要凭记忆补命令，不要编造仓库里不存在的脚本或配置项。
+用户已经给出目标、仓库、平台、公开范围或授权时直接采用，不重复询问；只补问确实缺失且会改变操作的必要信息。
 
-## 二、必读顺序
+## 通用协议
 
-1. [安装与部署指南](install.md)：所有安装、构建、部署命令以此为准。
-2. 用户选择形态二时，读 [动态后端运维手册](backend.md)：部署顺序、Access、Pages 发布与数据契约。
-3. 需要修改配置时，读 [配置指南](configuration.md)：字段、完全替换策略、未知字段校验。
-4. 遇到 Cloudflare 或 GitHub 的细节，先查官方文档或 MCP 的 `docs()`，不要凭记忆写命令。
+### 1. 读取现状
 
-## 三、开始前
+- 核对当前目录、`git status --short --branch`、`git remote -v`、目标仓库与分支。保护现有改动，不自动重置、切换远端或删除文件；需要干净目录时另建副本。
+- 检查工具：`node -v`、`npm -v`、`git --version`。建议 Node.js 24，最低版本以 `package.json` 的 `engines` 为准；使用预构建镜像时只检查 Docker。全局安装前说明命令并取得同意。
+- 识别配置来源：存在 `config/user/` 时只读取这一套配置，不要删除重建，也不要修改 `config/_default/`；缺失文件先用 `npm run config:doctor` 诊断。只读相关章节，不加载无关文档。
+- 需要 GitHub 操作时先运行 `gh auth status`；需要 Cloudflare 时先确认已有 MCP、API Token 或 Wrangler 登录状态。
 
-1. 先问用户选择哪种形态，未回答前不要修改文件、不要执行远程命令：
-   - 形态一：纯静态站点（GitHub Pages / Docker / 自有服务器 / 仅本地预览）
-   - 形态二：Cloudflare 动态后端（Worker + D1 + Access + Pages Git 项目）
-2. 检查本机环境：`node -v`（>= 22.23.4）、`npm -v`、`git --version`。
-3. 按形态检查额外工具：
-   - 形态一 GitHub Pages、形态二：`gh --version`
-   - Cloudflare Pages 直传（任形态）与形态二：Wrangler 登录状态（`npm --prefix workers exec -- wrangler whoami` 或 `CLOUDFLARE_API_TOKEN`）；首次使用先执行 `npm --prefix workers ci`
-   - 形态二还需要 Cloudflare 访问方式：MCP 可用（推荐）或 `CLOUDFLARE_API_TOKEN`，并确认 Zero Trust 已启用、`workers.dev` 子域已注册
-   - Docker / 自有服务器 / 仅本地：按 install.md 对应小节检查 Docker 或构建环境
-4. 缺少工具时，先给出安装命令并等用户确认；不要擅自执行全局安装。
+### 2. 预检（写入之前）
 
-## 四、GitHub 准备
+列出并确认：将写入的位置（本地文件或目录、仓库分支、远程资源）、当前作用域（仅本地、个人仓库或组织）、预期线上 URL、需要的授权项。远程写入前给出完整命令或计划并等用户确认，包括 Fork、push、设置 Pages、触发工作流、创建资源、部署与写入密钥。同一目标可合并为一次计划，范围变化时重新确认。
 
-GitHub 操作用 `gh` CLI 和 `git`，不要只依赖 `git`：`git` 只能推送代码，不能 fork 仓库、启用 Actions 或设置 Pages。
+### 3. 执行
 
-1. 检查登录：`gh auth status`。
-2. 未登录或缺少权限时执行 `gh auth login --web --scopes repo,workflow`；已有登录缺 scope 时执行 `gh auth refresh --scopes workflow`。
-3. 静态 GitHub Pages：
-   - 先检查仓库可见性：GitHub Pages 需要公开仓库；私有仓库跳过 GitHub Pages，改用 Cloudflare Pages 或其他第三方托管，并设置 `ENABLE_GITHUB_PAGES=false`；变量只对后续 workflow run 生效，设置后重新触发。
-   - 选定部署到个人仓库后，用 `gh repo fork rbetree/menav --clone` 创建个人仓库；如果已 clone 主仓库，用 `gh repo fork --remote` 把 origin 切到用户仓库后再推送。
-   - **先启用部署工作流，再推送**：fork 仓库默认不运行 Actions，push 之后启用不会补触发。执行 `gh workflow enable "Build and Deploy Site"`；命令失败时让用户在 Actions 页面点击启用。
-   - 设置 Pages 构建来源：
+- 命令以 install.md 与 backend.md 为准；不编造命令、配置字段或控制台步骤，不确定时查仓库文档或官方文档。
+- 不要求用户把令牌、登录码或密码发到聊天。使用本机已授权的工具、受保护的环境变量或隐藏输入；不打印环境变量、不读取剪贴板、不把凭证写入仓库、日志或报告。
+- 账号登录、组织审批与首次公开范围由用户控制；需要用户亲自完成时停下来说明具体步骤。
+- 不提交真实 D1 ID、Access AUD、API Token、`workers/wrangler.jsonc`、`workers/.dev.vars` 或个人书签原文件。
 
-     ```bash
-     gh api --method GET repos/{owner}/{repo}/pages >/dev/null 2>&1 \
-       && gh api --method PUT repos/{owner}/{repo}/pages -f build_type=workflow \
-       || gh api --method POST repos/{owner}/{repo}/pages -f build_type=workflow
-     ```
+### 4. 验证与交付
 
-     `{owner}/{repo}` 替换为用户仓库；需要仓库管理员/维护者权限或 Pages 管理权限，经典 PAT 需要 `repo` scope。PowerShell 不支持 `/dev/null`，可改用 `2>$null`，或直接分别执行 GET 与 POST/PUT。
+执行后报告：实际访问地址、已执行的校验与结果、变动清单（本地文件与远程资源）、失败阶段，以及安全重试步骤。没有浏览器时说明只验证了 HTTP 与产物；构建通过不等于已经上线。
 
-   - 推送后如果工作流没有启动，执行 `gh workflow run "Build and Deploy Site"`。
-   - 用 `gh run list --workflow "Build and Deploy Site"` 查看运行，等待完成；站点地址用 `gh api repos/{owner}/{repo}/pages --jq .html_url` 获取。
+## 本地预览
 
-4. 动态形态：GitHub 只作为 Cloudflare Pages Git 项目的源码来源。Fork 并推送后，先检查 Cloudflare GitHub App 是否已有目标仓库权限；有权限可直接用 API 创建 Pages Git 项目，没有权限再让用户在 Dashboard 授权。
-5. GitHub MCP 可选，不是必需。官方工具集没有 Pages 站点配置；即使使用 GitHub MCP，Pages 设置仍走 `gh api`。
+在空目录执行（已有 MeNav 目录时跳过前两行；已有依赖先确认可用，不要盲目重装）：
 
-## 五、Cloudflare 工具与凭证
+```bash
+git clone https://github.com/rbetree/menav.git
+cd menav
+npm ci
+npm run dev:offline
+```
 
-1. Cloudflare MCP 推荐但非必需：可以添加 `https://mcp.cloudflare.com/mcp` 并在浏览器完成 OAuth；没有 MCP 时使用 `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` 直接调用 Cloudflare API，不要因此停下安装。
-2. 先确认 Zero Trust 已启用、Workers 的 `workers.dev` 子域已注册；否则 Access 应用和 Worker 域名无法使用。
-3. Wrangler 用于 D1 创建、secret 写入、Worker 部署与本地开发：在仓库根目录执行 `npm --prefix workers ci`，再在 `workers/` 下运行 `npx wrangler login`；无交互环境使用 `CLOUDFLARE_API_TOKEN`。
-4. `CF_API_TOKEN` 是 Worker 运行时凭证，必须是 Pages Edit（或 Pages Write）权限的 Token。优先复用环境里的 `CLOUDFLARE_API_TOKEN`；没有时让用户创建用户级 Token。权限、预填链接、账号级 Token 的 TTL 与 secret 写入方式统一见 [资源与凭证](backend.md#二资源与凭证)。Token 由用户直接粘贴到 `npx wrangler secret put CF_API_TOKEN` 提示；不要让用户把 Token 贴到聊天，也不要读取剪贴板。
-5. 工具分工：Cloudflare MCP/API 优先；Wrangler 负责 D1、secret 与 Worker 部署；Dashboard 只作兜底。
-6. 只有真正需要用户参与的步骤才交给用户：MCP OAuth、Cloudflare GitHub App 授权、Access 登录、首次发布，以及没有可复用 `CLOUDFLARE_API_TOKEN` 时的 `CF_API_TOKEN` 创建。
-7. Access 应用、Service Auth 策略和 Service Token 需要 `Access: Apps and Policies Edit` / `Access: Service Tokens Edit`；授权必须由用户在浏览器完成。权限不足时停下让用户授权，不要退回 wrangler OAuth 创建 Access。`POLICY_AUD` 可等 Access 应用创建后补填，doctor 只警告；Worker 后台在补齐前返回 503。
+- 从日志获取端口（默认 5173）。检查首页、`/?page=bookmarks` 与同目录的 `search-index.json`；默认示例在本地搜索输入 `zhihu` 应出现「知乎」，定制站改用实际页面 ID 与已有收藏。
+- 只预览示例无需初始化。用户要修改内容时先停止预览，运行 `npm run init-config -- --template minimal`（新站推荐）或 `npm run init-config`（完整示例），再编辑 `config/user/pages/common.yml` 的第一条网站。已有 `config/user/` 时初始化不会覆盖。
+- 修改后运行 `npm run config:doctor`、`npm run build`，检查 `dist/index.html`、`dist/404.html` 与 `dist/search-index.json`，再重启 `npm run dev:offline` 预览。需要刷新 RSS/GitHub 数据时运行 `npm run sync`。
+- 只在用户要求时导入书签：确认 `bookmarks/` 顶层只有一份普通 HTML，备份已有 `config/user/pages/bookmarks.yml`，运行 `npm run import-bookmarks` 后检查 `dev/bookmark-import-result.json` 的 `status`、`counts` 与 `diagnostics`。失败或输出不符时停止，不要发布。提交前运行 `npm run check`。
+- 失败恢复：Node 版本不符时切换 Node 24；端口被占用时设置 `PORT` 或 `MENAV_PORT`；配置报错按 `config:doctor` 的修复片段处理；`npm ci` 失败先检查网络与 Node 版本再重试。
 
-## 六、形态一：AI 执行协议
+## 静态发布
 
-1. 按 [install.md](install.md) 的 1.1–1.5 执行；先 `npm install` 再 `npm run init-config -- --template minimal`（新站推荐；需要完整示例时用 `npm run init-config`），不要跳过依赖安装；配置报错先运行 `npm run config:doctor` 查看只读诊断与修复片段。
-2. 修改 `config/user/`，不要修改 `config/_default/`。
-3. GitHub Pages：先启用 `Build and Deploy Site` 工作流并用 `gh api` 设置 Pages 来源，再 push；fork 默认不运行 Actions。push 后未触发时执行 `gh workflow run "Build and Deploy Site"`。
-4. 私有仓库跳过 GitHub Pages，按 install.md 1.2 连接 Cloudflare Pages 或 Vercel，并设置 `ENABLE_GITHUB_PAGES=false`；变量只对后续 workflow run 生效。
-5. Cloudflare Pages 直传按 install.md 1.4：`npm ci`、`npm --prefix workers ci`、Wrangler 登录、`npm run build`、干净工作区，再用 `pages:create` 与 `pages:deploy`（例如 `npm run pages:deploy -- YOUR_PROJECT_NAME`）。
-6. 完成后按 install.md 1.5 验证；确认红线见第八节。
+### GitHub Pages
 
-## 七、形态二：AI 执行协议
+1. 使用 `gh auth status` 检查登录；未登录时让用户完成浏览器授权。使用用户指定的仓库；新部署可在用户同意后用 `gh repo fork rbetree/menav --clone`，进入目标目录后再次核对远端，不把个人内容推到上游。
+2. 确认仓库可见性、Pages 权限与站点访问范围（私有仓库也可能发布公开站点，见[官方说明](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)）。检查 `ENABLE_GITHUB_PAGES` 是否为 `false`；为 `false` 时先确认是否有其他发布渠道。检查待公开文件与书签，`hidden` 不限制访问。
+3. 按 [install.md 的 GitHub Pages 章节](install.md#21-github-pages推荐) 在 Actions 启用工作流；需要时执行 `gh workflow enable "Build and Deploy Site"`。仓库级 Actions 未启用或受组织策略限制时，说明需要用户完成的动作。
+4. 在已核实的目标仓库执行 `gh api "repos/{owner}/{repo}/pages"` 检查来源。已经是 `workflow` 时跳过；已存在且确认需要切换时用 `PUT`，确定站点尚未创建且有管理权限时用 `POST`，请求字段为 `build_type=workflow`。不要把权限或网络错误当作未创建。
+5. 只部署示例时无需推送配置，可执行 `gh workflow run "Build and Deploy Site" --ref main`。发布个人配置时先检查暂存差异，取得授权后推送到目标仓库，等待自动部署；确认未触发才手动运行。
+6. 用 `gh run list --workflow "Build and Deploy Site" --branch main` 找到本次运行，按提交、触发方式与时间核对；`gh run watch <run-id> --exit-status` 等待完成，确认 `deploy` 作业成功。用 `gh api "repos/{owner}/{repo}/pages" --jq .html_url` 获取地址，保留项目子路径，复查首页、`/?page=bookmarks` 与搜索。参考 [GitHub CLI](https://cli.github.com/manual/gh_run_watch) 与 [Pages API](https://docs.github.com/en/rest/pages/pages)。
+7. 失败阶段对应处理：认证失败先补登录或权限；未触发按第 5 步手动运行；构建失败查看日志中的配置校验、书签导入或构建错误，修复后重跑；权限或网络错误不要当成资源不存在而重复创建。撤销方式见 install.md。
 
-1. 按 [install.md](install.md) 第二节与 [backend.md](backend.md) 执行；本文件不复述命令和配置字段。
-2. 顺序：D1/Worker（`POLICY_AUD` 可暂缺）→ Access（补 AUD 并重新部署）→ Pages → seed/首次发布。
-3. 测试环境：`backend:init -- --with-test`，用 `backend:doctor -- --config wrangler.test.jsonc` 检查。生产 `wrangler.jsonc` 存在时比较 Worker 名与 D1；缺失时只警告，不阻断测试环境搭建。
-4. 本地开发：`backend:init -- --with-local` 与 `backend:dev:local`，不要用生产配置做本地写入。
-5. 首次发布以用户在管理台导入种子并点击「立即发布」为主；AI 通过 Access 一次性 PIN 自动发布需要浏览器自动化，且 Access 应用需启用 One-time PIN，不是默认路径。
-6. 管理 API 的写操作带 `If-Match: <ETag>` 时校验并发，不带时跳过；`/api/rebuild` 不需要 `If-Match`。管理 API 只接受身份 JWT，Access Service Token 会被 Worker 以 403 拒绝。
-7. 发布或回滚后运行 `npm run backend:verify`；退出码、对齐方式与数据契约见 [部署与运维](backend.md#十部署与运维) 和 [数据契约与升级](backend.md#八数据契约与升级)。
+### 其他托管
 
-## 八、确认与安全
+- Vercel、Netlify、自有服务器与 Cloudflare Pages 静态直传按 [install.md 的静态发布章节](install.md#二静态发布形态一) 操作。使用第三方托管且不需要 GitHub Pages 时，在启用工作流的仓库设置 `ENABLE_GITHUB_PAGES=false`（对后续运行生效）。
+- Cloudflare Pages 直传需要 `npm --prefix workers ci`、Wrangler 授权、干净工作区与本次构建的 `dist/`。核对项目类型后再使用 `npm run pages:create -- <项目名>` 与 `npm run pages:deploy -- <项目名>`；已有项目先核实，不重复创建。
+- 这些平台的控制台字段与限制以平台当时的官方文档为准；本仓库未对每个平台逐项实测，不要写成已验证。
 
-- 不修改 `config/_default/`，始终通过 `npm run init-config` 初始化后在 `config/user/` 修改。
-- 不把真实 D1 ID、Access AUD、API Token、`workers/wrangler.jsonc`、`workers/.dev.vars` 写入 Git 或提交到仓库。
-- Token 由用户直接粘贴到 `wrangler secret put` 交互提示；不要让用户把 Token 贴到聊天，也不要用剪贴板读取，避免进入 AI 会话记录、仓库或日志。
-- 生产环境绝对不要设置 `ALLOW_INSECURE_DEV=1`；它会放行任意 `.workers.dev` 主机。
-- 执行以下操作前，先展示完整命令并等用户确认：`git push`、`gh repo fork`、`gh api` 写操作、`wrangler d1 create`、`wrangler deploy`、`wrangler secret put`、`npm run pages:create`、`npm run pages:deploy`、Cloudflare API 写操作、全局安装。
-- Cloudflare Pages 直传前先执行 `npm --prefix workers ci`；`pages:create` 依赖 `workers/node_modules/wrangler`，只装根依赖不够。
-- 不编造命令、配置字段或 Cloudflare 控制台步骤；不确定时查仓库文档、MCP `docs()` 或官方文档。
-- 完成后按 install.md 的验证清单执行检查，并向用户汇报实际结果。
+## Cloudflare 在线后台
 
-## 九、工具安装与官方文档
+1. 阅读 [backend.md](backend.md)。检查 GitHub App 仓库权限、Zero Trust、`workers.dev` 子域与所需资源权限；优先使用现有 Cloudflare MCP、API 或 Wrangler 授权，缺少交互授权时指出需要用户完成的步骤。
+2. 在干净副本安装根目录与 `workers/` 依赖，运行 `npm run backend:init`。`npm run backend:setup -- --dry-run` 只列出步骤，不验证参数、权限或实际资源；正式运行会写入远程资源、更新策略并可能轮换凭证，不能当作可反复执行的状态检查。首次安装默认按 backend.md 的手动顺序执行。
+3. 后台必须使用连接正确仓库的 **Pages Git 项目**（Build Command `npm run build:snapshot`，Output Directory `dist`）并关闭 Git 自动部署；不要用 Direct Upload 项目代替。Worker 运行时的 `CF_API_TOKEN` 单独配置，仅授予目标账号 Pages 权限。
+4. 不把真实 D1 ID、Access AUD、`workers/wrangler*.jsonc` 的个人配置或 `.dev.vars` 提交到仓库。仅本地开发使用 `npm run backend:init -- --with-local` 与 `npm run backend:dev:local`；生产禁止启用 `ALLOW_INSECURE_DEV`。
+5. 运行 `npm run backend:doctor`。缺少 `POLICY_AUD` 时后台不可用，创建 Access 应用后补齐并重新部署。首次发布由授权管理员登录管理台确认种子内容并点击「立即发布」；Service Token 不能代替管理员身份。发布或回滚后运行 `npm run backend:verify` 核对实际版本。
 
-只列安装或排障时会用到的依赖；版本要求以仓库 `package.json` / `.nvmrc` 为准。
+## 交付结果
 
-| 工具                  | 用途                              | 安装                                                                                                               | 使用                                                                                                                 | 必需性                    |
-| --------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| Node.js               | 运行构建与脚本，要求 `>= 22.23.4` | [nodejs.org/en/download](https://nodejs.org/en/download)                                                           | [Node.js 文档](https://nodejs.org/en/docs)                                                                           | 必需                      |
-| npm                   | 安装依赖、运行脚本                | 随 Node.js 提供                                                                                                    | [docs.npmjs.com](https://docs.npmjs.com/)                                                                            | 必需                      |
-| nvm / nvm-windows     | 切换 Node 版本                    | [nvm-sh/nvm](https://github.com/nvm-sh/nvm)、[coreybutler/nvm-windows](https://github.com/coreybutler/nvm-windows) | 各自 README                                                                                                          | 可选                      |
-| Wrangler              | D1、secret、Worker 与 Pages 部署  | [Wrangler 安装与更新](https://developers.cloudflare.com/workers/wrangler/install-and-update/)                      | [Wrangler 命令参考](https://developers.cloudflare.com/workers/wrangler/)                                             | 形态二与 Pages 直传必需   |
-| Cloudflare D1         | 动态后台数据库                    | [D1 文档](https://developers.cloudflare.com/d1/)                                                                   | [D1 命令](https://developers.cloudflare.com/d1/wrangler-commands/)                                                   | 形态二必需                |
-| Cloudflare Zero Trust | 启用 Access                       | [Zero Trust 设置](https://developers.cloudflare.com/cloudflare-one/setup/)                                         | [Access 文档](https://developers.cloudflare.com/cloudflare-one/access-controls/)                                     | 形态二必需                |
-| Access One-time PIN   | AI 代做首次发布时的可选登录方式   | [One-time PIN](https://developers.cloudflare.com/cloudflare-one/identity/one-time-pin/)                            | 同上                                                                                                                 | 可选                      |
-| Cloudflare API Token  | 创建 Worker 运行时 `CF_API_TOKEN` | [创建 Token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)                         | [权限与预填链接](backend.md#二资源与凭证)                                                                            | 形态二必需                |
-| Cloudflare Pages Git  | 连接仓库构建公开站                | [Pages Git Integration](https://developers.cloudflare.com/pages/get-started/git-integration/)                      | 同上                                                                                                                 | 形态二必需                |
-| GitHub CLI            | Fork、Actions、Pages、API 操作    | [cli/cli 安装](https://github.com/cli/cli#installation)                                                            | [gh 手册](https://cli.github.com/manual/)                                                                            | GitHub Pages 与形态二必需 |
-| GitHub Actions        | 启用/禁用 `Build and Deploy Site` | [启用或禁用工作流](https://docs.github.com/en/actions/using-workflows/disabling-and-enabling-a-workflow)           | 同上                                                                                                                 | GitHub Pages 必需         |
-| Docker                | 容器部署与本地验证                | [Docker 安装](https://docs.docker.com/get-docker/)                                                                 | [Docker Compose](https://docs.docker.com/compose/)                                                                   | 可选                      |
-| Playwright            | 浏览器契约测试                    | [Playwright 安装](https://playwright.dev/docs/intro)                                                               | 同上                                                                                                                 | 开发/测试可选             |
-| MCP                   | 连接 Cloudflare MCP               | [MCP 规范](https://modelcontextprotocol.io/)                                                                       | [Cloudflare MCP](https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/) | 推荐，可选                |
-
-## 十、官方参考
-
-- [API token 预填链接](https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/)
-- [Cloudflare Skills](https://github.com/cloudflare/skills)
-- [Cloudflare Agent Setup（Claude Code 等）](https://developers.cloudflare.com/agent-setup/)
-- [Cloudflare 文档索引（llms.txt）](https://developers.cloudflare.com/llms.txt)
-- [GitHub Pages REST API](https://docs.github.com/en/rest/pages/pages)
-- [GitHub Actions Workflow API](https://docs.github.com/en/rest/actions/workflows)
-- [GitHub MCP Server](https://github.com/github/github-mcp-server)
+报告目标、实际访问地址、数据来源、已执行的检查、线上版本与未验证项。失败时说明停在哪一步、已经写入了什么、下一步如何安全重试；未完成发布时不要把构建通过写成上线成功。

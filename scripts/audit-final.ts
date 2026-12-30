@@ -33,7 +33,8 @@ const SOURCE_EXTENSIONS = new Set([
   '.yaml',
 ]);
 const CODE_EXTENSIONS = new Set(['.astro', '.js', '.ts']);
-const REQUIRED_DOC_COMMANDS = [
+// 完整命令清单只在开发指南维护；README 与配置指南只校验各自实际用到的命令。
+const REQUIRED_DEV_DOC_COMMANDS = [
   'npm run init-config',
   'npm run dev',
   'npm run dev:offline',
@@ -42,8 +43,18 @@ const REQUIRED_DOC_COMMANDS = [
   'npm run check',
   'npm run check:fast',
   'npm run check:browser',
+  'npm run test:browser',
 ];
-const REQUIRED_SRC_DOC_COMMANDS = [...REQUIRED_DOC_COMMANDS, 'npm run test:browser'];
+const REQUIRED_CONFIG_DOC_COMMANDS = ['npm run init-config', 'npm run dev', 'npm run check'];
+const REQUIRED_README_COMMANDS = ['npm run init-config', 'npm run dev:offline', 'npm run build'];
+// 公开文档不得包含本机路径、本地私有文档目录或私人仓库名。
+const FORBIDDEN_PUBLIC_DOC_TOKENS = [
+  'D:/CODE',
+  'D:\\CODE',
+  'C:\\Users',
+  'docs-myself',
+  'menav-private',
+];
 const REQUIRED_STYLE_LAYERS = [
   './styles/tokens.css',
   './styles/themes.css',
@@ -367,29 +378,271 @@ function auditStyleLayers() {
   if (leakedSelectors.length > 0) fail('主题文件不应包含组件选择器', leakedSelectors.join(', '));
 }
 
+function extractFencedCodeBlocks(markdown: string): string[] {
+  const blocks: string[] = [];
+  const pattern = /```[^\n]*\n([\s\S]*?)```/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(markdown))) blocks.push(match[1]);
+  return blocks;
+}
+
+// 只认代码块里独立成词的真实命令，避免把 dev:offline 当成 dev。
+function extractNpmRunCommands(markdown: string): string[] {
+  const commands = new Set<string>();
+  extractFencedCodeBlocks(markdown).forEach((block) => {
+    block.split(/\r?\n/).forEach((rawLine) => {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) return;
+      const pattern = /(?:^|[\s;])npm run ([\w:-]+)/g;
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(line))) commands.add(`npm run ${match[1]}`);
+    });
+  });
+  return [...commands];
+}
+
+function assertDocCommandsPresent(
+  markdown: string,
+  required: string[],
+  file: string,
+  message: string
+): void {
+  const available = new Set(extractNpmRunCommands(markdown));
+  const missing = required.filter((command) => !available.has(command));
+  if (missing.length > 0) fail(message, `${file}: ${missing.join(', ')}`);
+}
+
+function assertDocCommandsKnown(
+  markdown: string,
+  file: string,
+  scripts: Record<string, string>
+): void {
+  const unknown = extractNpmRunCommands(markdown).filter(
+    (command) => !scripts[command.slice('npm run '.length)]
+  );
+  if (unknown.length > 0)
+    fail('文档包含 package.json 中不存在的脚本', `${file}: ${unknown.join(', ')}`);
+}
+
+function stripMarkdownCode(markdown: string): string {
+  return markdown.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
+}
+
+function extractLinkTargets(markdown: string): string[] {
+  const content = stripMarkdownCode(markdown);
+  const targets: string[] = [];
+  const markdownLink = /\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = markdownLink.exec(content))) targets.push(match[1]);
+
+  const htmlAttr = /(?:href|src|srcset)\s*=\s*["']([^"']+)["']/gi;
+  while ((match = htmlAttr.exec(content))) {
+    const raw = match[1].trim();
+    const first = raw.split(',')[0].trim().split(/\s+/)[0];
+    if (first) targets.push(first);
+  }
+  return targets;
+}
+
+function slugifyHeading(text: string): string {
+  return text
+    .replace(/<[^>]+>/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/\s+/g, '-');
+}
+
+function collectMarkdownAnchors(markdown: string): Set<string> {
+  const anchors = new Set<string>();
+  const counts = new Map<string, number>();
+  let inFence = false;
+
+  markdown.split(/\r?\n/).forEach((line) => {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      return;
+    }
+    if (inFence) return;
+
+    const heading = line.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      const slug = slugifyHeading(heading[1]);
+      const count = counts.get(slug) ?? 0;
+      anchors.add(count === 0 ? slug : `${slug}-${count}`);
+      counts.set(slug, count + 1);
+      return;
+    }
+
+    const explicit = /<a\s+[^>]*(?:id|name)\s*=\s*["']([^"']+)["']/gi;
+    let match: RegExpExecArray | null;
+    while ((match = explicit.exec(line))) anchors.add(match[1]);
+  });
+
+  return anchors;
+}
+
+function getHtmlAttribute(tag: string, name: string): string {
+  const match = tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i'));
+  return match ? match[1] : '';
+}
+
+function auditDocLinks() {
+  const docFiles = [
+    'README.md',
+    'AGENTS.md',
+    'CLAUDE.md',
+    '.github/CONTRIBUTING.md',
+    ...collectFiles('docs').filter((file) => file.endsWith('.md')),
+  ].filter((file) => exists(file));
+
+  const anchorCache = new Map<string, Set<string>>();
+  const getAnchors = (relativePath: string): Set<string> => {
+    if (!anchorCache.has(relativePath)) {
+      anchorCache.set(relativePath, collectMarkdownAnchors(read(relativePath)));
+    }
+    return anchorCache.get(relativePath) as Set<string>;
+  };
+
+  const problems: string[] = [];
+  docFiles.forEach((file) => {
+    extractLinkTargets(read(file)).forEach((rawTarget) => {
+      const target = rawTarget.trim();
+      if (!target || target.startsWith('<')) return;
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) return;
+
+      const hashIndex = target.indexOf('#');
+      const rawPath = hashIndex === -1 ? target : target.slice(0, hashIndex);
+      const fragment = hashIndex === -1 ? '' : target.slice(hashIndex + 1);
+      let resolved: string;
+      if (!rawPath) resolved = file;
+      else if (rawPath.startsWith('/')) resolved = rawPath.slice(1);
+      else resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), rawPath));
+
+      let decodedPath = resolved;
+      let decodedFragment = fragment;
+      try {
+        decodedPath = decodeURIComponent(resolved);
+        decodedFragment = decodeURIComponent(fragment);
+      } catch {
+        // 保留原样，交给存在性检查报告
+      }
+
+      if (!exists(decodedPath)) {
+        problems.push(`${file} -> ${target}（文件不存在）`);
+        return;
+      }
+      if (decodedFragment && /\.md$/i.test(decodedPath)) {
+        if (!getAnchors(decodedPath).has(decodedFragment)) {
+          problems.push(`${file} -> ${target}（锚点不存在）`);
+        }
+      }
+    });
+  });
+
+  if (problems.length > 0) fail('文档存在失效链接或锚点', problems.join('; '));
+}
+
+function auditReadmeShowcase() {
+  const readme = read('README.md');
+  const picture = readme.match(/<picture>[\s\S]*?<\/picture>/i);
+  if (!picture) fail('README 缺少明暗主题 <picture> 海报');
+
+  const source = picture[0].match(/<source\b[^>]*>/i);
+  const img = picture[0].match(/<img\b[^>]*>/i);
+  if (!source || !img) fail('README <picture> 应同时包含 <source> 与 <img>');
+
+  const darkSrcset = getHtmlAttribute(source[0], 'srcset');
+  const lightSrc = getHtmlAttribute(img[0], 'src');
+  const alt = getHtmlAttribute(img[0], 'alt');
+  if (!darkSrcset || !lightSrc) fail('README <picture> 缺少明暗图片地址');
+  if (!alt.trim()) fail('README <picture> 的 <img> 缺少有意义的 alt');
+  if (darkSrcset === lightSrc) fail('README <picture> 的明暗图片应使用不同文件');
+
+  [darkSrcset, lightSrc].forEach((src) => {
+    const relative = src.replace(/^\.\//, '');
+    if (!exists(relative)) fail('README 海报图片不存在', relative);
+    if (fs.statSync(path.join(repoRoot, relative)).size === 0)
+      fail('README 海报图片为空', relative);
+  });
+}
+
+function auditAiEntry() {
+  if (!exists('AGENTS.md')) fail('缺少根级 AGENTS.md');
+  if (read('AGENTS.md').trim().length < 50) fail('根级 AGENTS.md 内容过短');
+  if (!exists('CLAUDE.md')) fail('缺少根级 CLAUDE.md');
+
+  const claude = read('CLAUDE.md');
+  if (!claude.includes('AGENTS.md')) fail('CLAUDE.md 应转引 AGENTS.md');
+  const claudeLines = claude.split(/\r?\n/).filter((line) => line.trim().length > 0).length;
+  if (claudeLines > 12) fail('CLAUDE.md 应保持极短转引', `${claudeLines} 行`);
+
+  const gitignore = read('.gitignore');
+  if (!/^AGENTS\.md\s*$/m.test(gitignore) || !/^!\/AGENTS\.md\s*$/m.test(gitignore)) {
+    fail('.gitignore 应忽略任意层级 AGENTS.md 并仅放行根级文件');
+  }
+}
+
+function auditPublicDocsPrivacy() {
+  const docFiles = [
+    'README.md',
+    'AGENTS.md',
+    'CLAUDE.md',
+    '.github/CONTRIBUTING.md',
+    ...collectFiles('docs').filter((file) => file.endsWith('.md')),
+  ].filter((file) => exists(file));
+
+  const hits: string[] = [];
+  docFiles.forEach((file) => {
+    const content = read(file);
+    FORBIDDEN_PUBLIC_DOC_TOKENS.forEach((token) => {
+      if (content.includes(token)) hits.push(`${file} -> ${token}`);
+    });
+  });
+  if (hits.length > 0) fail('公开文档包含本机路径或私人仓库信息', hits.join('; '));
+}
+
 function auditDocs() {
   const readme = read('README.md');
   const developmentDoc = read('docs/development.md');
   const configurationDoc = read('docs/configuration.md');
   const packageJson = readJson<PackageJson>('package.json');
+  const scripts = packageJson.scripts || {};
 
-  REQUIRED_DOC_COMMANDS.forEach((command) =>
-    assertIncludes(readme, command, 'README 缺少核心命令说明')
+  assertDocCommandsPresent(
+    developmentDoc,
+    REQUIRED_DEV_DOC_COMMANDS,
+    'docs/development.md',
+    'docs/development.md 缺少源码工作流命令说明'
   );
-  REQUIRED_SRC_DOC_COMMANDS.forEach((command) =>
-    assertIncludes(developmentDoc, command, 'docs/development.md 缺少源码工作流命令说明')
+  assertDocCommandsPresent(
+    configurationDoc,
+    REQUIRED_CONFIG_DOC_COMMANDS,
+    'docs/configuration.md',
+    'docs/configuration.md 缺少配置工作流命令说明'
   );
+  assertDocCommandsPresent(
+    readme,
+    REQUIRED_README_COMMANDS,
+    'README.md',
+    'README 缺少本地试用命令'
+  );
+
+  const docsWithCommands = [
+    'README.md',
+    ...collectFiles('docs').filter((file) => file.endsWith('.md')),
+  ];
+  docsWithCommands.forEach((file) => assertDocCommandsKnown(read(file), file, scripts));
+
   assertIncludes(
     developmentDoc,
     'scripts/test-browser.ts',
     'docs/development.md 缺少浏览器契约脚本说明'
   );
-  assertIncludes(configurationDoc, 'npm run check', 'docs/configuration.md 缺少配置验证入口');
-  assertIncludes(configurationDoc, 'npm run dev', 'docs/configuration.md 缺少配置预览入口');
   assertIncludes(
-    configurationDoc,
-    'npm run init-config',
-    'docs/configuration.md 缺少配置初始化入口'
+    developmentDoc,
+    'test/browser/contract.ts',
+    'docs/development.md 缺少浏览器契约测试入口'
   );
 
   const requiredScripts = [
@@ -407,10 +660,13 @@ function auditDocs() {
     'test',
     'test:browser',
   ];
-  const missingScripts = requiredScripts.filter(
-    (name) => !packageJson.scripts || !packageJson.scripts[name]
-  );
+  const missingScripts = requiredScripts.filter((name) => !scripts[name]);
   if (missingScripts.length > 0) fail('package.json 缺少必需脚本', missingScripts.join(', '));
+
+  auditReadmeShowcase();
+  auditDocLinks();
+  auditAiEntry();
+  auditPublicDocsPrivacy();
 }
 
 function main() {
@@ -433,10 +689,15 @@ if (require.main === module) {
 }
 
 module.exports = {
+  auditAiEntry,
   auditDependencyDirection,
+  auditDocLinks,
   auditDocs,
   auditLegacyBoundaries,
   auditPublicArtifacts,
+  auditPublicDocsPrivacy,
+  auditReadmeShowcase,
   auditStaticAssetVersioning,
   auditStyleLayers,
+  extractNpmRunCommands,
 };

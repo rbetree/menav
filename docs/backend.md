@@ -1,12 +1,12 @@
 # 动态后台部署与维护
 
-动态后台使用 Worker + D1 + Access。公开站由专属 Pages Git 项目运行 Astro 构建，部署静态 `dist/`。Pages 只从 Git 获取应用源码，业务输入由 Worker 为每次发布冻结到 D1。
-
-首次安装与部署步骤见 [安装与部署指南](install.md)，本文档聚焦日常运维、数据契约与故障排查。
+动态后台使用 Worker + D1 + Access。公开站由专属 Pages Git 项目运行 Astro 构建，部署静态 `dist/`。Pages 只从 Git 获取应用源码，业务输入由 Worker 为每次发布冻结到 D1。动态后台与静态站（见 [安装与部署指南](install.md)）互不依赖，不需要后台时无需准备任何 Cloudflare 资源。
 
 > 部署顺序：资源与凭证 → D1 → Worker → Access → Pages → 首次发布。`POLICY_AUD` 可以在 Worker 首次部署后补填，再执行一次 `npm run backend:deploy`。D1、Worker、Secret 用 Wrangler；Access、Service Token、Pages 项目优先用 Cloudflare MCP/API，MCP 不可用或需要浏览器授权时再用 Dashboard。
 
-## 一、前置条件
+## 一、安装
+
+### 1.1 前置条件与账号权限
 
 | 类别 | 需要准备                    | 说明                                                                  |
 | ---- | --------------------------- | --------------------------------------------------------------------- |
@@ -20,11 +20,100 @@
 | 资源 | Access 应用与 Service Token | 保护后台域名，并让 Pages 构建领取冻结快照                             |
 | 资源 | Pages Git 项目              | 运行 `npm run build:snapshot` 生成公开站                              |
 
-首次部署需要创建四类资源（D1、Worker、Access、Pages），并配置两个 Worker secret、五个 Pages 环境变量（其中两个 secret）。完整清单见下一节。
+权限分工：
 
-安装向导 `npm run backend:setup` 可用 Cloudflare API 创建或复用 D1、Pages 项目、Access 应用及身份/Service Auth 策略，读取 workers.dev 子域并回填 `wrangler.jsonc` 非密配置，再生成 `BUILD_TOKEN` 并双写 Worker secret 与 Pages 环境变量（Service Token 按需轮换）。Worker 尚未部署时向导会先完成资源与配置回填并提示先部署，部署后重新运行即可完成双写。Token 只从环境变量 `CLOUDFLARE_API_TOKEN` 读取或交互隐藏输入，不写入仓库、不打印日志；`--dry-run` 只打印计划。用法：`npm run backend:setup -- --account-id <id> --team-domain <https://team.cloudflareaccess.com> --admin-email <邮箱> [--worker-subdomain <subdomain>] [--github-repo <owner/repo>]`。Pages 接 Git 源码前需先在 Cloudflare Dashboard 授权 GitHub App，向导创建的 Git 项目会关闭 Git 触发的生产与预览自动部署；Worker 本体仍由 `npm run backend:deploy` 部署。
+- **Cloudflare API Token**：`CF_API_TOKEN` 只需目标账号的 Pages Edit（或 Pages Write）；创建或修改 Access 应用、策略与 Service Token 需要 `Access: Apps and Policies Edit` / `Access: Service Tokens Edit`（Wrangler OAuth 不能管理 Access）；`npm run backend:verify` 需要 Pages Read（可复用 `CF_API_TOKEN`）与 D1 读取权限（Wrangler 登录或 Token 权限）。
+- **GitHub**：`gh` 需要 `repo` 与 `workflow` 权限；Cloudflare Pages 的 Git 项目需要在 Cloudflare Dashboard 授权 GitHub App 访问目标仓库。
+- **管理员**：Access 策略只允许管理员身份登录；可选的 `ADMIN_EMAILS` 邮箱白名单见第八节。Service Token 不能代替管理员登录。
+
+首次部署需要创建四类资源（D1、Worker、Access、Pages），并配置两个 Worker secret、五个 Pages 环境变量（其中两个 secret）。完整清单见第二节。
+
+安装向导 `npm run backend:setup` 可用 Cloudflare API 创建或复用 D1、Pages 项目、Access 应用及身份/Service Auth 策略，读取 workers.dev 子域并回填 `wrangler.jsonc` 非密配置，再生成 `BUILD_TOKEN` 并双写 Worker secret 与 Pages 环境变量（Service Token 按需轮换）。Worker 尚未部署时向导会先完成资源与配置回填并提示先部署，部署后重新运行即可完成双写。Token 只从环境变量 `CLOUDFLARE_API_TOKEN` 读取或交互隐藏输入，不写入仓库、不打印日志；`--dry-run` 只打印计划，不验证参数、权限或实际资源。正式运行会写入远程资源并可能轮换凭证，不能当作可反复执行的状态检查；首次安装默认按本文 1.2–1.6 的手动顺序执行。用法：`npm run backend:setup -- --account-id <id> --team-domain <https://team.cloudflareaccess.com> --admin-email <邮箱> [--worker-subdomain <subdomain>] [--github-repo <owner/repo>]`。Pages 接 Git 源码前需先在 Cloudflare Dashboard 授权 GitHub App，向导创建的 Git 项目会关闭 Git 触发的生产与预览自动部署；Worker 本体仍由 `npm run backend:deploy` 部署。
 
 > Worker 默认使用 `workers.dev` 域名。自定义域属于可选的 Cloudflare Dashboard 配置；`wrangler.example.jsonc` 里有注释掉的 `routes` 示例，支持 `custom_domain`、`zone_name` 或 `zone_id`，取消注释并填写后生效，`backend:doctor` 会校验格式。
+
+### 1.2 初始化配置
+
+```bash
+npm run backend:init                    # 只生成 workers/wrangler.jsonc
+npm run backend:init -- --with-test     # 另生成 workers/wrangler.test.jsonc
+npm run backend:init -- --with-local    # 另生成 workers/wrangler.local.jsonc 与 .dev.vars
+npm run backend:init -- --all           # 三份都生成
+```
+
+三份配置职责分开：`wrangler.jsonc` 只放生产，`wrangler.test.jsonc` 只放 `env.staging` 测试资源，`wrangler.local.jsonc` 使用本地 D1。已存在的文件会跳过；生成文件均被 `.gitignore` 忽略，切勿提交。
+
+### 1.3 创建 D1 与填写生产配置
+
+以下命令在 `workers/` 下运行：
+
+```bash
+cd workers
+npx wrangler d1 create menav-db
+npx wrangler whoami                  # 查看 CF_ACCOUNT_ID
+```
+
+将 `database_id` 和以下变量填入 `workers/wrangler.jsonc`：
+
+- `TEAM_DOMAIN`：Zero Trust → Settings 中的团队域名，不带结尾斜杠。
+- `POLICY_AUD`：Access 应用的 AUD，可以暂留占位符，等 1.5 创建应用后补填并重新部署。
+- `CF_ACCOUNT_ID`：`npx wrangler whoami` 返回的账号 ID。
+- `CF_PAGES_PROJECT`：动态公开站的 Pages 项目名；示例配置里是 `REPLACE_WITH_PAGES_PROJECT`。
+
+写入两个 Worker secret：
+
+```bash
+npx wrangler secret put CF_API_TOKEN   # 具有目标账号 Pages Edit 权限
+npx wrangler secret put BUILD_TOKEN    # 需与 Pages 的 MENAV_BUILD_TOKEN 一致
+```
+
+`BUILD_TOKEN` 用 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` 生成。`CF_API_TOKEN` 的权限、预填链接与账号级 Token TTL 细节见 [资源与凭证](#二资源与凭证)；Token 由用户直接粘贴到 `wrangler secret put` 提示，不要写入仓库或交给 AI 读取。
+
+### 1.4 部署 Worker
+
+回到仓库根目录：
+
+```bash
+npm run backend:doctor
+npm run backend:deploy
+```
+
+`backend:doctor` 对缺失 `POLICY_AUD` 只给警告，必需值缺失才会阻止部署；资源检查和 staging 隔离规则见 [部署 Worker](#三部署-worker)。测试环境使用 `npm run backend:deploy:test`。
+
+### 1.5 配置 Access 与 Pages
+
+1. **Access Self-hosted 应用**：保护 Worker 后台域名与管理 `/api/*`，策略仅允许管理员身份。创建后在 Overview 复制 AUD，填入 `workers/wrangler.jsonc` 的 `POLICY_AUD`，再次执行 `npm run backend:deploy`。
+2. **Service Auth**：在同一应用内新增 `decision: non_identity` 策略（Include 选 `Any Access Service Token`），创建 Service Token；不要把 `/api/*` 设为 Bypass。
+3. **Pages Git 项目**：连接仓库，Build Command `npm run build:snapshot`，Output Directory `dist`，关闭 Git 触发的生产与预览自动部署。
+4. **Pages 生产环境变量**：`MENAV_BACKEND_URL`、`MENAV_BUILD_TOKEN`（Secret）、`CF_ACCESS_CLIENT_ID`、`CF_ACCESS_CLIENT_SECRET`（Secret）、`NODE_VERSION=24`。逐项说明见 [资源与凭证](#二资源与凭证)。
+
+Access 权限、Service Token 与 Pages 自定义域细节见 [Access 与管理台](#四access-与管理台) 和 [Pages 与首次发布](#五pages-与首次发布)。
+
+### 1.6 导入种子并首次发布
+
+```bash
+npm run backend:seed
+```
+
+登录管理台，在「数据与备份 → 导入备份 JSON」上传 `workers/.seed.json`，再点击「立即发布」。首次发布以管理台点击为主；AI 通过 Access 一次性 PIN 自动发布需要浏览器自动化，不是默认路径。数据契约与发布状态核对见 [Pages 与首次发布](#五pages-与首次发布)。
+
+### 1.7 本地开发
+
+```bash
+npm run backend:init -- --with-local
+npm run backend:dev:local
+```
+
+本地配置使用 `remote: false` 的本地 D1，`.dev.vars` 设置 `ALLOW_INSECURE_DEV=1` 跳过 Access 鉴权；不要用生产配置做本地写入。完整说明见 [本地开发](#七本地开发)。
+
+### 1.8 安装验证
+
+```bash
+npm run backend:check
+npm run backend:test
+```
+
+线上核对 Worker 登录、首次发布、`/menav-build.json` 的 `revision` 与公开站匿名访问，详见 [部署后检查清单](#六部署后检查清单)。发布或回滚后运行 `npm run backend:verify` 做只读版本核对，退出码与对齐方式见 [部署与运维](#十部署与运维)。
 
 ## 二、资源与凭证
 
