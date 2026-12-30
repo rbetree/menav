@@ -72,7 +72,6 @@ const DEMO_COPY_ENTRIES = [
   'bookmarks',
   'package.json',
   'tsconfig.json',
-  'tsconfig.lib.json',
   'astro.config.mjs',
 ];
 // 隔离副本只读取示例配置，不继承开发者本机的 MENAV_* 环境变量
