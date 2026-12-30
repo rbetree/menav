@@ -106,5 +106,15 @@
     "**/*.{ts,mjs,cjs,html,jsonc}": "node ./node_modules/prettier/bin/prettier.cjs --write --ignore-unknown",
     "**/*.{astro,yml,yaml,md,css}": "node ./node_modules/prettier/bin/prettier.cjs --write --ignore-unknown",
     "**/!(package-lock).json": "node ./node_modules/prettier/bin/prettier.cjs --write --ignore-unknown"
+  },
+  "prettier": {
+    "printWidth": 100,
+    "singleQuote": true,
+    "trailingComma": "es5",
+    "tabWidth": 2,
+    "useTabs": false,
+    "plugins": [
+      "prettier-plugin-astro"
+    ]
   }
 }
