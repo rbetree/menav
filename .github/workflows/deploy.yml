@@ -43,6 +43,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      # 无输入或无需提交时回退到触发提交；下游按该提交构建
+      output_sha: ${{ steps.consume.outputs.output_sha || github.sha }}
     steps:
       # --- 书签处理步骤 ---
       - name: Checkout repository
@@ -52,74 +55,34 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # 获取所有历史记录以进行diff检查
 
+      # 预检只用原生 Node，不依赖 node_modules；无输入时跳过后续安装与导入
+      - name: Check bookmark input (preflight)
+        id: preflight
+        run: node scripts/bookmark-import-preflight.cjs
+
       - name: Setup Node.js
+        if: steps.preflight.outputs.found == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: 'npm'
 
       - name: Install dependencies
+        if: steps.preflight.outputs.found == 'true'
         run: npm ci
 
-      - name: Check for bookmark HTML files
-        id: check_bookmark_files
-        run: |
-          if [ -d bookmarks ] && [ "$(find bookmarks -type f -name "*.html" 2>/dev/null)" ]; then
-            echo "found=true" >> $GITHUB_OUTPUT
-            echo "Bookmark HTML files found, will process them."
-          else
-            echo "found=false" >> $GITHUB_OUTPUT
-            echo "No bookmark HTML files found, skipping bookmark processing."
-          fi
-
       - name: Process bookmark files
-        if: steps.check_bookmark_files.outputs.found == 'true'
+        if: steps.preflight.outputs.found == 'true'
         env:
           MENAV_BOOKMARKS_DETERMINISTIC: '1'
-        run: |
-          echo "Processing bookmark files..."
-          npm run import-bookmarks
+        run: npm run import-bookmarks
 
-      - name: Commit & push bookmark import result (single commit)
-        if: steps.check_bookmark_files.outputs.found == 'true'
+      - name: Validate result and commit processed input
+        id: consume
+        if: steps.preflight.outputs.found == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-
-          # 校验导入结果（核心产物必须存在）
-          if [ ! -f config/user/pages/bookmarks.yml ]; then
-            echo "ERROR: config/user/pages/bookmarks.yml does not exist! Bookmark processing may have failed."
-            echo "Directory listing for config/user/pages:"
-            ls -la config/user/pages/ || echo "Directory does not exist"
-            exit 1
-          fi
-
-          echo "Cleaning up processed bookmark HTML files..."
-          HTML_FILES=$(find bookmarks -type f -name "*.html" 2>/dev/null || true)
-          FILE_COUNT=0
-          if [ -n "${HTML_FILES}" ]; then
-            FILE_COUNT=$(echo "${HTML_FILES}" | wc -l | tr -d ' ')
-            find bookmarks -type f -name "*.html" -delete
-            echo "Removed ${FILE_COUNT} HTML files."
-          else
-            echo "No HTML files found to clean up."
-          fi
-
-          git config --local user.email "action@github.com"
-          git config --local user.name "github-actions[bot]"
-
-          # 注意：配置系统采用“完全替换”，一旦写回 config/user/，后续构建会忽略 config/_default/
-          # 因此这里必须整体提交 config/user/（避免只提交书签页导致其它页面配置缺失）
-          git add -A config/user bookmarks
-
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
-            exit 0
-          fi
-
-          git commit -m "chore(bookmarks): 导入书签并写回用户配置"
-          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" HEAD:${{ github.ref_name }}
+        run: node scripts/bookmark-import-consume.cjs
       # --- 书签处理步骤结束 ---
 
   build:
@@ -129,13 +92,33 @@ jobs:
     permissions:
       contents: read
     steps:
-      # 书签 job 可能刚推送了新提交，按分支最新提交构建
+      # 书签 job 可能刚推送了新提交；按本次导入的输出提交构建，不跟随分支后续变化
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ needs.bookmarks.outputs.output_sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0 # 获取所有历史记录以进行diff检查
+
+      # 分支在导入后被其他提交前移时停止，避免发布与本次触发不一致的版本
+      - name: Verify build commit is current branch head
+        if: ${{ github.ref == 'refs/heads/main' }}
+        env:
+          EXPECTED_SHA: ${{ needs.bookmarks.outputs.output_sha || github.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${GITHUB_TOKEN:-}" ]; then
+            git fetch --no-tags "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" "+refs/heads/main:refs/remotes/origin/main"
+          else
+            git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+          fi
+          ACTUAL_HEAD="$(git rev-parse HEAD)"
+          REMOTE_HEAD="$(git rev-parse origin/main)"
+          if [ "${ACTUAL_HEAD}" != "${EXPECTED_SHA}" ] || [ "${REMOTE_HEAD}" != "${EXPECTED_SHA}" ]; then
+            echo "ERROR: main 分支已前移或检出提交与预期不一致（期望 ${EXPECTED_SHA}，检出 ${ACTUAL_HEAD}，远端 ${REMOTE_HEAD}），停止构建与部署。"
+            exit 1
+          fi
 
       - name: Restore dynamic sync cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
