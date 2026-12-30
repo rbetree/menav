@@ -34,7 +34,7 @@ npm run init-config
 
 - `npm run init-config` 会在 `config/user/` 不存在时从 `config/_default/` 复制完整配置；若已存在则跳过。
 - **重要**：配置采用**完全替换策略**（不合并），一旦存在 `config/user/`，构建会完全忽略 `config/_default/`，请勿直接修改 `config/_default/`。
-- 可选导入书签：将浏览器导出的 HTML 放入 `bookmarks/`，运行 `npm run import-bookmarks`（需确定性输出时加 `MENAV_BOOKMARKS_DETERMINISTIC=1`）。`npm run dev` 不会自动处理书签。
+- 可选导入书签：将浏览器导出的**一份** HTML 放入 `bookmarks/`，运行 `npm run import-bookmarks`（需确定性输出时加 `MENAV_BOOKMARKS_DETERMINISTIC=1`）。无输入时跳过并返回退出码 0；空白、空 `<DL>`、多份文件、子目录候选或符号链接会明确失败且不改动原配置，结果写入 `dev/bookmark-import-result.json`。CLI 默认保留原输入，`npm run dev` 不会自动处理书签。详见[书签导入指南](bookmarks.md)。
 
 启动本地预览或构建：
 
@@ -94,7 +94,7 @@ PowerShell 不支持前置环境变量，先逐项设置 `$env:MENAV_PORT="8000"
 
 - `MENAV_PORT`：宿主机端口（默认 `80`，容器内固定 `8080`）
 - `MENAV_ENABLE_SYNC`：构建时是否执行 `npm run sync`（默认 `false`）
-- `MENAV_IMPORT_BOOKMARKS`：构建前是否执行 `npm run import-bookmarks`（默认 `false`）
+- `MENAV_IMPORT_BOOKMARKS`：构建前是否执行 `npm run import-bookmarks`（默认 `false`）。启用时 `bookmarks/` 顶层只能有一份普通 HTML；无输入跳过导入并继续构建，输入无效或配置校验失败会让镜像构建失败，不会产出残缺站点。CLI 在容器内保留原输入；导入结果写入 `dev/bookmark-import-result.json`（不进入镜像运行阶段）。注意构建镜像会把 `bookmarks/` 复制进构建层，敏感书签请先在本地筛选，或改用方式 C 挂载目录并只保留筛选后的文件。
 
 **方式 C：挂载配置、重启即重建（`docker/Dockerfile.dynamic`）**
 
@@ -108,7 +108,7 @@ docker run --rm -p 80:8080 \
   menav:dynamic
 ```
 
-容器以非 root 的 `node` 用户（UID 1000）运行；启用 `MENAV_IMPORT_BOOKMARKS=true` 时挂载目录需对 UID 1000 可写。
+容器以非 root 的 `node` 用户（UID 1000）运行；启用 `MENAV_IMPORT_BOOKMARKS=true` 时挂载目录需对 UID 1000 可写。导入失败时容器启动会停止，保留挂载的输入与旧配置；只有成功校验后才会更新挂载目录中的 `config/user/`。
 
 ### 1.4 自有服务器与其他 CI/CD（Vercel / Netlify / Cloudflare Pages）
 
