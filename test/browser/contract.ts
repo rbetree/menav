@@ -361,6 +361,11 @@ async function runRuntimeConfigContract(page, baseUrl) {
       ),
       leaksCategories: Object.prototype.hasOwnProperty.call(parsed?.data || {}, 'categories'),
       leaksSites: Object.prototype.hasOwnProperty.call(parsed?.data || {}, 'sites'),
+      ogImage: document.querySelector('meta[property="og:image"]')?.getAttribute('content') || null,
+      twitterImage:
+        document.querySelector('meta[name="twitter:image"]')?.getAttribute('content') || null,
+      twitterCard:
+        document.querySelector('meta[name="twitter:card"]')?.getAttribute('content') || '',
     };
   });
 
@@ -372,6 +377,9 @@ async function runRuntimeConfigContract(page, baseUrl) {
   assert.equal(runtimeConfigState.hasPageTemplates, true);
   assert.equal(runtimeConfigState.leaksCategories, false);
   assert.equal(runtimeConfigState.leaksSites, false);
+  assert.equal(runtimeConfigState.ogImage, null, '未配置站点地址时不应输出相对 og:image');
+  assert.equal(runtimeConfigState.twitterImage, null, '未配置站点地址时不应输出相对 twitter:image');
+  assert.equal(runtimeConfigState.twitterCard, 'summary');
 }
 
 async function runDomThemeSearchContract(page, baseUrl) {
@@ -687,6 +695,143 @@ async function runStorageFailureContract(browser, baseUrl) {
   }
 }
 
+function waitWithTimeout(promise, label, timeoutMs = 5000) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new Error(label + ' 超时')), timeoutMs);
+    }),
+  ]);
+}
+
+async function runPinyinLazyContract(browser, baseUrl) {
+  // 首次加载失败后再次聚焦应重试并恢复拼音搜索
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let requests = 0;
+    let resolveFirst;
+    let resolveSecond;
+    const firstRequest = new Promise((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondRequest = new Promise((resolve) => {
+      resolveSecond = resolve;
+    });
+    await page.route('**/pinyin-match.js*', async (route) => {
+      requests += 1;
+      if (requests === 1) {
+        resolveFirst();
+        await route.fulfill({ status: 404, body: 'not found' });
+        return;
+      }
+      if (requests === 2) resolveSecond();
+      await route.continue();
+    });
+
+    try {
+      await openPage(page, baseUrl, '/');
+      assert.equal(await page.evaluate(() => typeof window.PinyinMatch), 'undefined');
+      await page.focus('#search');
+      await waitWithTimeout(firstRequest, '首次拼音脚本请求');
+      await page.waitForTimeout(150);
+      assert.equal(requests, 1, '首次聚焦应尝试加载拼音脚本');
+      assert.equal(
+        await page.evaluate(() => typeof window.PinyinMatch),
+        'undefined',
+        '首次加载失败后不应注入 PinyinMatch'
+      );
+
+      await page.evaluate(() => {
+        const input = document.getElementById('search');
+        input.blur();
+        input.focus();
+      });
+      await waitWithTimeout(secondRequest, '失败后重试拼音脚本请求');
+      await page.waitForFunction(
+        () => window.PinyinMatch && typeof window.PinyinMatch.match === 'function',
+        null,
+        { timeout: 5000 }
+      );
+      assert.equal(requests, 2, '首次失败后再次聚焦应重新请求');
+      await page.fill('#search', 'zhihu');
+      await page.waitForTimeout(500);
+      const cards = await page.evaluate(() =>
+        [...document.querySelectorAll('#search-results .site-card')].map((node) =>
+          node.textContent.trim()
+        )
+      );
+      assert.ok(
+        cards.some((text) => text.includes('知乎')),
+        '重试成功后拼音搜索应可用：' + JSON.stringify(cards)
+      );
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 加载中的多个事件只触发一次请求，加载完成后自动重跑当前搜索
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let requests = 0;
+    let releasePinyin;
+    const pinyinGate = new Promise((resolve) => {
+      releasePinyin = resolve;
+    });
+    await page.route('**/pinyin-match.js*', async (route) => {
+      requests += 1;
+      await pinyinGate;
+      await route.continue();
+    });
+
+    try {
+      await openPage(page, baseUrl, '/');
+      await page.focus('#search');
+      await page.fill('#search', 'zhihu');
+      await page.evaluate(() => {
+        const input = document.getElementById('search');
+        const box = document.querySelector('.search-box');
+        input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        box?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        box?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      });
+      await page.waitForTimeout(150);
+      assert.equal(requests, 1, '加载中的多个聚焦/点击事件只应触发一次请求');
+      const beforeLoad = await page.evaluate(() => ({
+        pinyin: typeof window.PinyinMatch,
+        cards: [...document.querySelectorAll('#search-results .site-card')].map((node) =>
+          node.textContent.trim()
+        ),
+      }));
+      assert.equal(beforeLoad.pinyin, 'undefined');
+      assert.ok(
+        !beforeLoad.cards.some((text) => text.includes('知乎')),
+        '脚本加载完成前不应出现拼音结果'
+      );
+
+      releasePinyin();
+      await page.waitForFunction(
+        () => window.PinyinMatch && typeof window.PinyinMatch.match === 'function',
+        null,
+        { timeout: 5000 }
+      );
+      await page.waitForTimeout(500);
+      const afterLoad = await page.evaluate(() =>
+        [...document.querySelectorAll('#search-results .site-card')].map((node) =>
+          node.textContent.trim()
+        )
+      );
+      assert.ok(
+        afterLoad.some((text) => text.includes('知乎')),
+        '加载完成后应重跑当前搜索并出现拼音结果：' + JSON.stringify(afterLoad)
+      );
+    } finally {
+      await context.close();
+    }
+  }
+}
+
 async function main() {
   const elapsedMs = startTimer();
   const repoRoot = path.resolve(__dirname, '..', '..');
@@ -720,6 +865,7 @@ async function main() {
     await runDomThemeSearchContract(page, baseUrl);
     await runSidebarBreakpointContract(page, baseUrl);
     await runStorageFailureContract(browser, baseUrl);
+    await runPinyinLazyContract(browser, baseUrl);
     await assertNoConsoleErrors(messages);
 
     log.ok('完成', { ms: elapsedMs(), url: baseUrl });

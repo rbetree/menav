@@ -4,6 +4,7 @@ import type { ResolvedConfig } from '../../src/types/config';
 import type { CategoryItem } from '../../src/types/page';
 import type { SiteItem } from '../../src/types/site';
 import { collectSiteExternalData } from '../../src/lib/site-model/external-data.ts';
+import { DEFAULT_OG_IMAGE_PATH } from '../../src/lib/html/og.ts';
 import { ConfigError } from '../../src/lib/errors.ts';
 import {
   isSnapshotAssetPath,
@@ -75,8 +76,21 @@ export function createSeed(config: ResolvedConfig) {
     if (!reference) throw new ConfigError(`${label}路径不受支持`, [value]);
     addAsset(path.resolve(reference.source), reference.destination);
   };
+  const addOptionalSiteImage = (raw: unknown, label: string) => {
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (!value || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)) return;
+
+    const reference = resolveSnapshotAssetReference(value);
+    if (!reference) throw new ConfigError(`${label}路径不受支持`, [value]);
+    const source = path.resolve(reference.source);
+    if (!fs.existsSync(source)) return;
+    addAsset(source, reference.destination);
+  };
   addSiteImage(config.site.favicon, '站点图标');
   addSiteImage(config.site.logo, '站点 Logo');
+  const configuredOgImage =
+    typeof config.site.og?.image === 'string' ? config.site.og.image.trim() : '';
+  addOptionalSiteImage(configuredOgImage || DEFAULT_OG_IMAGE_PATH, '分享图');
   const pages = config.navigation.map((nav) => {
     const page = config.pages[nav.id] ?? {};
     const { categories, template, ...metadata } = page;

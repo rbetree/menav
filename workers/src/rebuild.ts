@@ -2,7 +2,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import type { Env } from './types';
 import { loadSnapshot } from './db/site-model';
 import { ApiError } from './errors';
-import { pagesApi, PagesApiError, type Deployment } from './pages-api';
+import { pagesApi, pagesApiWithMeta, PagesApiError, type Deployment } from './pages-api';
 import { getPageIdIssue } from '../../src/lib/config/page-id';
 
 type Job = {
@@ -55,17 +55,113 @@ async function attachDeployment(db: D1Database, job: Job, deployment: Deployment
     .run();
 }
 
-/** 网络中断可能发生在 Pages 已受理之后；用持久化任务标识恢复，不盲目重发 POST。 */
-async function recoverDeployment(db: D1Database, env: Env, job: Job): Promise<Deployment | null> {
-  const deployments = await pagesApi<Deployment[]>(env, '/deployments');
-  const deployment = deployments.find(
-    (item) => item.deployment_trigger?.metadata?.commit_message === marker(job.job_id)
-  );
-  if (deployment) {
-    await attachDeployment(db, job, deployment);
-    return deployment;
+function normalizeDeploymentUrl(value: string): string {
+  return value.replace(/\/+$/, '');
+}
+
+async function readBuildMarker(
+  deploymentUrl: string
+): Promise<{ publicationId?: string; revision?: number } | null> {
+  try {
+    const response = await fetch(new URL('/menav-build.json', deploymentUrl), {
+      signal: AbortSignal.timeout(10_000),
+      cache: 'no-store',
+    });
+    if (!response.ok) return null;
+    return (await response.json()) as { publicationId?: string; revision?: number };
+  } catch {
+    return null;
   }
-  if (Date.now() - Date.parse(job.created_at) > 300_000) {
+}
+
+const DEPLOYMENT_PAGE_SIZE = 25;
+// 构建回调只需列表请求；marker 扫描还要逐个读取产物，单次调用必须限制请求总量。
+const MAX_DEPLOYMENT_PAGES = 20;
+const MAX_MARKER_SCAN_PAGES = 4;
+const MAX_MARKER_FETCHES = 30;
+
+function hasNextDeploymentPage(
+  page: number,
+  itemCount: number,
+  info?: {
+    per_page?: number;
+    total_count?: number;
+    total_pages?: number;
+  }
+): boolean {
+  if (info?.total_pages != null) {
+    const totalPages = Number(info.total_pages);
+    if (Number.isFinite(totalPages) && totalPages >= 0) return page < totalPages;
+  }
+  if (info?.total_count != null && info?.per_page != null) {
+    const totalCount = Number(info.total_count);
+    const perPage = Number(info.per_page);
+    if (Number.isFinite(totalCount) && Number.isFinite(perPage) && perPage > 0) {
+      return page < Math.ceil(totalCount / perPage);
+    }
+  }
+  // 元数据缺失时，满页可能仍有后页；短页或空页才视为结束。
+  return itemCount === 0 ? false : itemCount >= DEPLOYMENT_PAGE_SIZE;
+}
+
+/**
+ * 网络中断或落库失败可能发生在 Pages 已受理之后。构建回调携带当前部署 URL，
+ * 直接按 URL 关联；其他情况只按产物 publicationId/revision 关联，避免按时间猜。
+ * Git 项目会用仓库提交信息覆盖 commit_message，不能作为恢复依据。
+ * 分页未查完或分页请求失败时抛可重试错误，不能当作部署不存在。
+ */
+async function recoverDeployment(
+  db: D1Database,
+  env: Env,
+  job: Job,
+  buildUrl?: string
+): Promise<Deployment | null> {
+  const expectedUrl = buildUrl ? normalizeDeploymentUrl(buildUrl) : null;
+  const maxPages = buildUrl ? MAX_DEPLOYMENT_PAGES : MAX_MARKER_SCAN_PAGES;
+  let markerFetches = 0;
+  for (let page = 1; page <= maxPages; page += 1) {
+    const { result, resultInfo } = await pagesApiWithMeta<Deployment[]>(
+      env,
+      `/deployments?env=production&page=${page}&per_page=${DEPLOYMENT_PAGE_SIZE}`
+    );
+    const deployments = Array.isArray(result) ? result : [];
+    let deployment: Deployment | undefined;
+    if (expectedUrl) {
+      deployment = deployments.find(
+        (item) =>
+          item.environment === 'production' &&
+          typeof item.url === 'string' &&
+          normalizeDeploymentUrl(item.url) === expectedUrl
+      );
+    } else {
+      for (const item of deployments) {
+        if (item.environment !== 'production' || typeof item.url !== 'string' || item.is_skipped)
+          continue;
+        if (markerFetches >= MAX_MARKER_FETCHES) {
+          throw new PagesApiError(false, 'Pages 部署列表分页尚未查询完整，稍后继续核对');
+        }
+        markerFetches += 1;
+        const buildMarker = await readBuildMarker(item.url);
+        if (buildMarker?.publicationId === job.job_id && buildMarker.revision === job.revision) {
+          deployment = item;
+          break;
+        }
+      }
+    }
+    if (deployment) {
+      await attachDeployment(db, job, deployment);
+      return deployment;
+    }
+    const more = hasNextDeploymentPage(page, deployments.length, resultInfo);
+    if (!more) break;
+    if (deployments.length === 0) {
+      throw new PagesApiError(false, 'Pages 部署列表分页结果不完整，稍后继续核对');
+    }
+    if (page >= maxPages) {
+      throw new PagesApiError(false, 'Pages 部署列表分页尚未查询完整，稍后继续核对');
+    }
+  }
+  if (!buildUrl && Date.now() - Date.parse(job.created_at) > 300_000) {
     await db
       .prepare(
         "UPDATE publication SET status = 'failed', error = ?, updated_at = ? WHERE id = 1 AND job_id = ? AND status = 'dispatching' AND deployment_id IS NULL"
@@ -82,7 +178,42 @@ const JOB_TIMEOUT_MS = 30 * 60_000;
 /** 只有生产部署和构建产物中的版本标记都匹配，才推进 published_revision。 */
 export async function reconcilePublication(db: D1Database, env: Env): Promise<void> {
   const job = await currentJob(db);
-  if (!job || !isActive(job) || !publicationWired(env)) return;
+  if (!publicationWired(env)) return;
+  if (!job || !isActive(job)) {
+    // 无进行中任务时与 Pages 实际生产部署对齐：管理员在 Pages 控制台回滚后，
+    // canonical deployment 的产物标记即公开站真实版本，据此修正
+    // published_revision，避免后台显示与公开站不一致。核对失败不改状态。
+    try {
+      const project = await pagesApi<{ canonical_deployment?: Deployment }>(env);
+      const canonical = project.canonical_deployment;
+      if (!canonical?.url) return;
+      const response = await fetch(new URL('/menav-build.json', canonical.url), {
+        signal: AbortSignal.timeout(10_000),
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const marker = (await response.json()) as { revision?: unknown };
+      if (typeof marker.revision !== 'number' || marker.revision < 0) return;
+      // 产物标记不含构建序号；canonical 不是最近发布任务的部署时无法确认
+      // 代码版本已对齐，清零 published_build_nonce 让后台保留待发布提示。
+      const staleDeployment =
+        typeof job?.deployment_id === 'string' &&
+        typeof canonical.id === 'string' &&
+        job.deployment_id !== canonical.id;
+      await db
+        .prepare(
+          `UPDATE content_state
+            SET published_revision = ?,
+                published_build_nonce = CASE WHEN ? THEN 0 ELSE published_build_nonce END
+            WHERE id = 1`
+        )
+        .bind(marker.revision, staleDeployment ? 1 : 0)
+        .run();
+    } catch {
+      // Pages API 抖动时保留原状态，下次打开后台再核对。
+    }
+    return;
+  }
   // 覆盖 dispatching 与 building：Pages API 持续失败时也必须释放发布槽。
   const startedAt = Date.parse(job.created_at);
   if (Number.isFinite(startedAt) && Date.now() - startedAt > JOB_TIMEOUT_MS) {
@@ -277,7 +408,7 @@ export async function buildSnapshot(
   let job = await currentJob(db);
   if (!job || !isActive(job)) throw new ApiError(409, '当前没有待构建的快照');
   if (!job.deployment_id) {
-    await recoverDeployment(db, env, job);
+    await recoverDeployment(db, env, job, deploymentUrl);
     job = (await currentJob(db))!;
   }
   if (job.deployment_url !== deploymentUrl || !isActive(job))

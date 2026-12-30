@@ -46,6 +46,45 @@ test('站点配置忽略 navigation 并校验 favicon 资源', async (t) => {
   assert.equal(badFavicon.status, 400);
 });
 
+test('站点配置保留 og 字段并校验分享图资源', async (t) => {
+  const app = await createBackend();
+  t.after(() => app.dispose());
+  await app.request('POST', '/api/seed?reset=1', {
+    pages: [{ id: 'home', label: '首页' }],
+    settings: {
+      site: JSON.stringify({
+        title: 'T',
+        url: 'https://example.com/',
+        og: { image: 'https://cdn.example.com/a.png', type: 'website' },
+      }),
+      assets: JSON.stringify({ 'assets/share.png': 'c2hhcmU=' }),
+    },
+  });
+
+  const local = await app.request('PUT', '/api/settings/site', {
+    og: { image: 'assets/share.png' },
+  });
+  assert.equal(local.status, 200);
+  let site = JSON.parse((await app.request('GET', '/api/settings')).data.site);
+  assert.equal(site.og.image, 'assets/share.png');
+  assert.equal(site.og.type, 'website');
+  assert.equal(site.url, 'https://example.com/');
+
+  const remote = await app.request('PUT', '/api/settings/site', {
+    og: { image: 'https://cdn.example.com/b.png' },
+  });
+  assert.equal(remote.status, 200);
+  site = JSON.parse((await app.request('GET', '/api/settings')).data.site);
+  assert.equal(site.og.image, 'https://cdn.example.com/b.png');
+
+  const missing = await app.request('PUT', '/api/settings/site', {
+    og: { image: 'assets/missing.png' },
+  });
+  assert.equal(missing.status, 400);
+  site = JSON.parse((await app.request('GET', '/api/settings')).data.site);
+  assert.equal(site.og.image, 'https://cdn.example.com/b.png');
+});
+
 test('站点配置写入遵循版本并发控制', async (t) => {
   const app = await createBackend();
   t.after(() => app.dispose());

@@ -11,6 +11,19 @@ export interface Deployment {
   latest_stage?: { name: string; status: string };
 }
 
+export interface PagesResultInfo {
+  page?: number;
+  per_page?: number;
+  count?: number;
+  total_count?: number;
+  total_pages?: number;
+}
+
+export interface PagesApiResponse<T> {
+  result: T;
+  resultInfo?: PagesResultInfo;
+}
+
 export class PagesApiError extends ApiError {
   constructor(
     public definitive: boolean,
@@ -20,8 +33,11 @@ export class PagesApiError extends ApiError {
   }
 }
 
-/** API 地址固定，凭证只在 Worker 内使用，不进入快照或构建日志。 */
-export async function pagesApi<T>(env: Env, suffix = '', body?: FormData): Promise<T> {
+async function pagesRequest<T>(
+  env: Env,
+  suffix = '',
+  body?: FormData
+): Promise<PagesApiResponse<T>> {
   const base = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/pages/projects/${encodeURIComponent(env.CF_PAGES_PROJECT)}`;
   let response: Response;
   try {
@@ -34,7 +50,7 @@ export async function pagesApi<T>(env: Env, suffix = '', body?: FormData): Promi
   } catch {
     throw new PagesApiError(false, 'Pages API 暂时无法连接，发布状态将在下次检查时恢复');
   }
-  let json: { success?: boolean; result?: T };
+  let json: { success?: boolean; result?: T; result_info?: PagesResultInfo };
   try {
     json = await response.json();
   } catch {
@@ -48,5 +64,19 @@ export async function pagesApi<T>(env: Env, suffix = '', body?: FormData): Promi
       `Pages API 请求失败（HTTP ${response.status}）`
     );
   }
-  return json.result;
+  return { result: json.result, resultInfo: json.result_info };
+}
+
+/** API 地址固定，凭证只在 Worker 内使用，不进入快照或构建日志。 */
+export async function pagesApi<T>(env: Env, suffix = '', body?: FormData): Promise<T> {
+  return (await pagesRequest<T>(env, suffix, body)).result;
+}
+
+/** 需要分页元数据的列表查询使用；保留 result_info 让调用方判断是否还有后页。 */
+export async function pagesApiWithMeta<T>(
+  env: Env,
+  suffix = '',
+  body?: FormData
+): Promise<PagesApiResponse<T>> {
+  return pagesRequest<T>(env, suffix, body);
 }

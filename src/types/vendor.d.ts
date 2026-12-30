@@ -5,9 +5,11 @@ declare module 'markdown-it' {
 
 declare module 'js-yaml' {
   export function loadAll(source: string): unknown[];
+  export function dump(value: unknown, options?: Record<string, unknown>): string;
 
   const yaml: {
     loadAll: typeof loadAll;
+    dump: typeof dump;
   };
 
   export default yaml;

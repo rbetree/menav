@@ -86,6 +86,27 @@ export async function applySchema(db: D1Database): Promise<void> {
       part INTEGER PRIMARY KEY,
       data TEXT NOT NULL
     )`),
+    // content_history:替换类操作前的导出快照,只保留最近 5 份(见 db/history.ts)。
+    db.prepare(`CREATE TABLE IF NOT EXISTS content_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      reason TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    )`),
+    // audit_log:写操作审计(操作者/方法/路径),只保留最近 500 条(见 index.ts)。
+    db.prepare(`CREATE TABLE IF NOT EXISTS audit_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor TEXT NOT NULL,
+      method TEXT NOT NULL,
+      path TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS history_chunks (
+      history_id INTEGER NOT NULL,
+      part INTEGER NOT NULL,
+      data TEXT NOT NULL,
+      PRIMARY KEY (history_id, part)
+    )`),
   ]);
 
   // 升级已有数据库时只追加列；不重建或清空业务表。
