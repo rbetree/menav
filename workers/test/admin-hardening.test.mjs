@@ -1,6 +1,53 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { createBackend } from './helpers.mjs';
+
+test('管理台页面引用的脚本与样式都在 admin 打包目录并由 ASSETS 绑定提供', async (t) => {
+  const adminDir = fileURLToPath(new URL('../../admin/', import.meta.url));
+  const workersDir = fileURLToPath(new URL('../', import.meta.url));
+  const html = readFileSync(path.join(adminDir, 'index.html'), 'utf8');
+  const refs = [...html.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map((match) =>
+    match[1].replace(/^\.\//, '')
+  );
+  for (const name of [
+    'core.js',
+    'publish.js',
+    'history.js',
+    'backup.js',
+    'settings.js',
+    'app.js',
+  ]) {
+    assert.ok(refs.includes(name), '管理台应加载 ' + name);
+    assert.ok(existsSync(path.join(adminDir, name)), '打包目录应存在 ' + name);
+  }
+  for (const config of [
+    'wrangler.example.jsonc',
+    'wrangler.test.example.jsonc',
+    'wrangler.local.example.jsonc',
+  ]) {
+    const text = readFileSync(path.join(workersDir, config), 'utf8');
+    assert.match(
+      text,
+      /"assets"\s*:\s*\{[^}]*"directory"\s*:\s*"\.\.\/admin"/,
+      config + ' 应绑定 admin 目录'
+    );
+    assert.match(text, /"binding"\s*:\s*"ASSETS"/, config + ' 应绑定 ASSETS');
+  }
+  const app = await createBackend();
+  t.after(() => app.dispose());
+  for (const ref of refs) {
+    const asset = await app.request('GET', '/' + ref);
+    assert.equal(asset.status, 200, ref);
+    assert.equal(asset.headers.get('cache-control'), 'private, max-age=300', ref);
+    const etag = asset.headers.get('etag');
+    assert.ok(etag, ref);
+    const cached = await app.request('GET', '/' + ref, undefined, { 'if-none-match': etag });
+    assert.equal(cached.status, 304, ref);
+  }
+});
 
 test('CSP 收紧为 self，静态资源支持 ETag 304，API 保持 no-store', async (t) => {
   const app = await createBackend();

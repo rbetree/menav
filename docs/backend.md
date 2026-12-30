@@ -78,7 +78,7 @@ npx wrangler secret put BUILD_TOKEN
 ## 四、Access 与管理台
 
 1. 为后台域名创建 Access Self-hosted 应用，策略仅允许管理员身份。
-2. 管理台全部静态资源（`/`、`/index.html`、`/app.js`、`/style.css`、`/vendor/*`、`/icons/*`）和管理 `/api/*` 走该应用。Worker 再验证 JWT 的签名、issuer、audience 和过期时间，并要求 `sub` 为非空字符串且不含 `common_name`：管理 API 只接受身份型令牌，Access Service Token 形状的令牌即使能通过 Access 也会被 Worker 以 403 拒绝。从 `workers.dev` 直连也不能绕过验证。后台 API 与 HTML 响应设置 `Cache-Control: no-store`；`app.js`、`style.css`、字体、图标等静态资源统一使用 `private, max-age=300` 并支持 ETag 条件请求（未变化返回 304）。CSP 的 `script-src` 已收紧为 `'self'`（主题脚本独立为 `admin/theme-init.js`，favicon 回退改事件委托）。
+2. 管理台全部静态资源（`/`、`/index.html`、`/app.js`、`/core.js`、`/publish.js`、`/history.js`、`/backup.js`、`/settings.js`、`/style.css`、`/vendor/*`、`/icons/*`）和管理 `/api/*` 走该应用。Worker 再验证 JWT 的签名、issuer、audience 和过期时间，并要求 `sub` 为非空字符串且不含 `common_name`：管理 API 只接受身份型令牌，Access Service Token 形状的令牌即使能通过 Access 也会被 Worker 以 403 拒绝。从 `workers.dev` 直连也不能绕过验证。后台 API 与 HTML 响应设置 `Cache-Control: no-store`；`app.js`、`style.css`、字体、图标等静态资源统一使用 `private, max-age=300` 并支持 ETag 条件请求（未变化返回 304）。CSP 的 `script-src` 已收紧为 `'self'`（主题脚本独立为 `admin/theme-init.js`，favicon 回退改事件委托）。
 3. `/build/snapshot` 需要独立 Bearer 凭证到达 Worker。实测可行做法：在 Access 应用内新增一条 **Service Auth（`decision: non_identity`）** 策略，Include 选 `Any Access Service Token`；再建一个 Service Token，把其 Client ID/Secret 配到 Pages 构建环境（`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`），`build-snapshot` 会在请求里带上这两个头。Worker 仍执行构建 Token 校验。构建路径只使用这套独立 Service Auth 加 `BUILD_TOKEN`，不能调用管理 API。注意：Access 策略的 `exclude` 语义是「拒绝」而非「放行」，且 `allow` 策略即使带 Service Token 也会要求登录——必须用 Service Auth 才能让服务身份免登录通过。
 4. 公开站使用 Pages 的独立域名，保持匿名访问。
 
