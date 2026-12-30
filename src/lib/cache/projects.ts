@@ -4,6 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeContributionsHtml } from '../github/contributions.ts';
 import { createLogger } from '../logging/logger.ts';
+import {
+  collectFailedSources,
+  collectStaleSources,
+  normalizeSourceStatuses,
+} from './source-status.ts';
+import type { SourceNotice, SourceStatus } from './source-status.ts';
 
 type RenderConfigLike = {
   snapshot?: { cacheDir?: string };
@@ -22,11 +28,13 @@ type ProjectsHeatmapCachePayload = {
   html?: unknown;
   generatedAt?: unknown;
   sourceUrl?: unknown;
+  sources?: unknown;
 };
 
 type ProjectsRepoCachePayload = {
   pageId?: unknown;
   generatedAt?: unknown;
+  sources?: unknown;
   repos?: Array<{
     url?: unknown;
     language?: unknown;
@@ -43,6 +51,10 @@ type ProjectsHeatmapCache = {
     pageId: unknown;
     generatedAt: unknown;
     sourceUrl: unknown;
+    username: string;
+    sources: SourceStatus[];
+    staleSources: SourceNotice[];
+    failedSources: SourceNotice[];
   };
 };
 
@@ -51,6 +63,9 @@ type ProjectsRepoCache = {
   meta: {
     pageId: unknown;
     generatedAt: unknown;
+    sources: SourceStatus[];
+    staleSources: SourceNotice[];
+    failedSources: SourceNotice[];
   };
 };
 
@@ -86,7 +101,8 @@ function resolveCachePath(
 
 function tryLoadProjectsHeatmapCache(
   pageId: string,
-  config: RenderConfigLike | null | undefined
+  config: RenderConfigLike | null | undefined,
+  expectedUsername?: string
 ): ProjectsHeatmapCache | null {
   if (!pageId) return null;
 
@@ -102,18 +118,44 @@ function tryLoadProjectsHeatmapCache(
     const html = parsed.html ? String(parsed.html) : '';
     if (!username || !html) return null;
 
+    const expected =
+      expectedUsername !== undefined
+        ? String(expectedUsername).trim()
+        : getGithubUsernameFromConfig(config);
+    // 配置已移除或更换用户名时，旧来源的缓存不再复用。
+    if (!expected || username !== expected) return null;
+
     // 缓存由 sync 脚本写盘时已消毒，但读取端位于渲染边界，统一在此二次消毒，
     // 确保无论缓存来源如何，注入 DOM 前必经白名单过滤（纵深防御）
     const safeHtml = sanitizeContributionsHtml(html);
     if (!safeHtml) return null;
+
+    const generatedAt = parsed.generatedAt || '';
+    const generatedAtText = typeof generatedAt === 'string' ? generatedAt : '';
+    let sources = normalizeSourceStatuses(parsed.sources, generatedAtText);
+    if (!sources.length) {
+      sources = normalizeSourceStatuses([
+        {
+          name: 'github-contributions',
+          url: parsed.sourceUrl || '',
+          result: 'success',
+          lastSuccessAt: generatedAtText,
+          lastAttemptAt: generatedAtText,
+        },
+      ]);
+    }
 
     return {
       username,
       html: safeHtml,
       meta: {
         pageId: parsed.pageId || pageId,
-        generatedAt: parsed.generatedAt || '',
+        generatedAt,
         sourceUrl: parsed.sourceUrl || '',
+        username,
+        sources,
+        staleSources: collectStaleSources(sources),
+        failedSources: collectFailedSources(sources),
       },
     };
   } catch {
@@ -149,11 +191,29 @@ function tryLoadProjectsRepoCache(
       });
     });
 
+    const generatedAt = parsed.generatedAt || '';
+    const generatedAtText = typeof generatedAt === 'string' ? generatedAt : '';
+    let sources = normalizeSourceStatuses(parsed.sources, generatedAtText);
+    if (!sources.length && map.size > 0) {
+      sources = normalizeSourceStatuses(
+        [...map.keys()].map((url) => ({
+          name: url,
+          url,
+          result: 'success',
+          lastSuccessAt: generatedAtText,
+          lastAttemptAt: generatedAtText,
+        }))
+      );
+    }
+
     return {
       map,
       meta: {
         pageId: parsed.pageId || pageId,
-        generatedAt: parsed.generatedAt || '',
+        generatedAt,
+        sources,
+        staleSources: collectStaleSources(sources),
+        failedSources: collectFailedSources(sources),
       },
     };
   } catch {
@@ -256,4 +316,6 @@ export {
   tryLoadProjectsHeatmapCache,
   applyRepoMetaToCategories,
   buildProjectsMeta,
+  getGithubUsernameFromConfig,
+  normalizeGithubRepoUrl,
 };

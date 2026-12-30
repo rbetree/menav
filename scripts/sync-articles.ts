@@ -9,6 +9,14 @@ import { loadConfig } from '../src/lib/config/index.ts';
 import { createLogger, isVerbose, startTimer } from '../src/lib/logging/logger.ts';
 import { decodeHtmlEntities, htmlToText } from '../src/lib/security/html.ts';
 import { collectSitesRecursively, normalizeUrlKey } from '../src/lib/site-data/sites.ts';
+import {
+  buildSourceStatus,
+  decideSourceCacheWrite,
+  normalizeSourceStatuses,
+  sanitizeDiagnosticError,
+  sanitizeDiagnosticUrl,
+} from '../src/lib/cache/source-status.ts';
+import type { SourceStatus } from '../src/lib/cache/source-status.ts';
 
 const log = createLogger('sync:articles');
 
@@ -118,9 +126,11 @@ type PageSelection = {
 type SyncSourceReport = {
   name: string;
   url?: string;
-  status: 'success' | 'failed' | 'skipped';
+  result: 'success' | 'failed' | 'skipped';
   error?: string;
   fallback?: boolean;
+  lastSuccessAt?: string | null;
+  lastAttemptAt?: string;
 };
 
 type SyncReport = {
@@ -130,10 +140,6 @@ type SyncReport = {
   skipped: number;
   cacheWritten: boolean;
   sources: SyncSourceReport[];
-};
-
-type FeedCachePayload = {
-  articles?: unknown[];
 };
 
 function getErrorMessage(error: unknown): string {
@@ -155,6 +161,11 @@ function shouldWriteSourceCache(totalSources: number, successSources: number): b
   return totalSources === 0 || successSources > 0;
 }
 
+function writeSourceCacheFile(cachePath: string, payload: unknown): void {
+  fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+  fs.writeFileSync(cachePath, JSON.stringify(payload, null, 2));
+}
+
 function writeSourceCacheIfUsable(
   cachePath: string,
   payload: unknown,
@@ -162,8 +173,7 @@ function writeSourceCacheIfUsable(
   successSources: number
 ): boolean {
   if (!shouldWriteSourceCache(totalSources, successSources)) return false;
-  fs.mkdirSync(path.dirname(cachePath), { recursive: true });
-  fs.writeFileSync(cachePath, JSON.stringify(payload, null, 2));
+  writeSourceCacheFile(cachePath, payload);
   return true;
 }
 
@@ -822,16 +832,32 @@ function normalizeArticleForCache(article: unknown): Article | null {
   };
 }
 
-function loadPreviousArticles(cachePath: string): Article[] {
+function loadPreviousFeedCache(cachePath: string): {
+  exists: boolean;
+  payload: Record<string, unknown> | null;
+  articles: Article[];
+  sources: SourceStatus[];
+} {
   try {
-    if (!fs.existsSync(cachePath)) return [];
-    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as FeedCachePayload | null;
-    const raw = Array.isArray(parsed?.articles) ? parsed.articles : [];
-    return raw
+    if (!fs.existsSync(cachePath)) {
+      return { exists: false, payload: null, articles: [], sources: [] };
+    }
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      return { exists: false, payload: null, articles: [], sources: [] };
+    }
+    const raw = Array.isArray(parsed.articles) ? parsed.articles : [];
+    const articles = raw
       .map(normalizeArticleForCache)
       .filter((article): article is Article => Boolean(article));
+    const generatedAt = typeof parsed.generatedAt === 'string' ? parsed.generatedAt : undefined;
+    let sources = normalizeSourceStatuses(parsed.sources, generatedAt);
+    if (!sources.length && Array.isArray(parsed.sites)) {
+      sources = normalizeSourceStatuses(parsed.sites, generatedAt);
+    }
+    return { exists: true, payload: parsed, articles, sources };
   } catch {
-    return [];
+    return { exists: false, payload: null, articles: [], sources: [] };
   }
 }
 
@@ -900,7 +926,11 @@ async function syncArticlesForPage(
 
   const cacheDir = path.resolve(process.cwd(), settings.cacheDir);
   const cachePath = path.join(cacheDir, `${pageId}.feed-cache.json`);
-  const previousArticles = loadPreviousArticles(cachePath);
+  const previousCache = loadPreviousFeedCache(cachePath);
+  const previousArticles = previousCache.articles;
+  const previousSourcesByKey = new Map(
+    previousCache.sources.map((source) => [normalizeUrlKey(source.url), source])
+  );
 
   const results = await mapWithConcurrency(sourceSites, settings.fetch.concurrency, async (site) =>
     processSourceSite(site, settings, parser, deadlineTs)
@@ -932,6 +962,17 @@ async function syncArticlesForPage(
   const failedSites = sites.filter((s) => s.status === 'failed').length;
   const skippedSites = sites.filter((s) => s.status === 'skipped').length;
 
+  const sourceStatuses: SourceStatus[] = sites.map((site) => {
+    const key = normalizeUrlKey(site.url);
+    return buildSourceStatus({
+      name: site.name || site.url,
+      url: site.url,
+      previous: key ? (previousSourcesByKey.get(key) ?? null) : null,
+      result: site.status,
+      attemptedAt: site.fetchedAt,
+    });
+  });
+
   const successfulSourceUrls = sites
     .filter((site) => site.status === 'success')
     .map((site) => site.url);
@@ -943,12 +984,22 @@ async function syncArticlesForPage(
   );
   const limitedArticles = mergedArticles.slice(0, settings.articles.total);
 
+  const cacheSites = sites.map((site) => ({
+    name: site.name,
+    url: site.url,
+    feedUrl: sanitizeDiagnosticUrl(site.feedUrl),
+    status: site.status,
+    fetchedAt: site.fetchedAt,
+    ...(site.durationMs !== undefined ? { durationMs: site.durationMs } : {}),
+  }));
+
   const cache = {
     version: '1.0',
     pageId,
     generatedAt: new Date().toISOString(),
     title: pageConfig && pageConfig.title ? String(pageConfig.title) : '',
-    sites,
+    sites: cacheSites,
+    sources: sourceStatuses,
     articles: limitedArticles,
     stats: {
       totalSites: sourceSites.length,
@@ -960,27 +1011,68 @@ async function syncArticlesForPage(
     },
   };
 
-  const written = writeSourceCacheIfUsable(cachePath, cache, sourceSites.length, successSites);
+  const writeDecision = decideSourceCacheWrite(
+    sourceSites.length,
+    successSites,
+    previousCache.exists
+  );
+  let written = false;
+  if (writeDecision === 'update') {
+    written = writeSourceCacheIfUsable(cachePath, cache, sourceSites.length, successSites);
+  } else if (writeDecision === 'status-only') {
+    // 全部失败时保留上次成功数据与 generatedAt，只记录本次尝试与结果。
+    const currentKeys = new Set(
+      sourceSites
+        .map((site) => (site && site.url ? normalizeUrlKey(String(site.url)) : ''))
+        .filter(Boolean)
+    );
+    const retainedArticles = previousArticles.filter((article) =>
+      currentKeys.has(normalizeUrlKey(article.sourceUrl))
+    );
+    const previousPayload = previousCache.payload || {};
+    writeSourceCacheFile(cachePath, {
+      ...previousPayload,
+      version: previousPayload.version ?? '1.0',
+      pageId: previousPayload.pageId ?? pageId,
+      title:
+        previousPayload.title ?? (pageConfig && pageConfig.title ? String(pageConfig.title) : ''),
+      sites: cacheSites,
+      sources: sourceStatuses,
+      articles: retainedArticles,
+      stats: {
+        ...(previousPayload.stats && typeof previousPayload.stats === 'object'
+          ? (previousPayload.stats as Record<string, unknown>)
+          : {}),
+        totalSites: sourceSites.length,
+        successSites,
+        failedSites,
+        skippedSites,
+        totalArticles: retainedArticles.length,
+        durationMs: elapsedMs(),
+      },
+    });
+  }
   if (!written) {
     log.warn('全部来源失败，保留上一次成功缓存', {
       page: pageId,
       cache: cachePath,
       failed: failedSites,
       skipped: skippedSites,
+      statusRecorded: writeDecision === 'status-only',
     });
   }
 
-  const previousKeys = new Set(
-    previousArticles.map((article) => normalizeUrlKey(article.sourceUrl)).filter(Boolean)
-  );
-  const sources: SyncSourceReport[] = sites.map((site) => {
-    const key = normalizeUrlKey(site.url);
+  const sources: SyncSourceReport[] = sites.map((site, index) => {
+    const status = sourceStatuses[index];
+    const fallback = site.status !== 'success' && Boolean(status.lastSuccessAt);
     return {
-      name: site.name || site.url,
-      url: site.url || undefined,
-      status: site.status,
-      ...(site.error ? { error: site.error } : {}),
-      ...(site.status !== 'success' && key && previousKeys.has(key) ? { fallback: true } : {}),
+      name: status.name,
+      url: sanitizeDiagnosticUrl(status.url) || undefined,
+      result: status.result,
+      lastSuccessAt: status.lastSuccessAt,
+      lastAttemptAt: status.lastAttemptAt ?? undefined,
+      ...(fallback ? { fallback: true } : {}),
+      ...(site.error ? { error: sanitizeDiagnosticError(site.error) } : {}),
     };
   });
 
@@ -1060,12 +1152,14 @@ async function main() {
       failed += 1;
       reportSources.push({
         name: pageId,
-        status: 'failed',
-        error: getErrorMessage(e),
+        result: 'failed',
+        lastSuccessAt: null,
+        lastAttemptAt: new Date().toISOString(),
+        error: sanitizeDiagnosticError(getErrorMessage(e)),
       });
       log.warn('页面同步失败，已跳过（best-effort）', {
         page: pageId,
-        message: getErrorMessage(e),
+        message: sanitizeDiagnosticError(getErrorMessage(e)),
       });
       const stack = getErrorStack(e);
       if (isVerbose() && stack) console.error(stack);
@@ -1075,9 +1169,9 @@ async function main() {
 
   appendSyncReport({
     script: 'articles',
-    success: reportSources.filter((source) => source.status === 'success').length,
-    failed: reportSources.filter((source) => source.status === 'failed').length,
-    skipped: reportSources.filter((source) => source.status === 'skipped').length,
+    success: reportSources.filter((source) => source.result === 'success').length,
+    failed: reportSources.filter((source) => source.result === 'failed').length,
+    skipped: reportSources.filter((source) => source.result === 'skipped').length,
     cacheWritten,
     sources: reportSources,
   });
@@ -1093,10 +1187,18 @@ if (require.main === module) {
       failed: 1,
       skipped: 0,
       cacheWritten: false,
-      sources: [{ name: 'articles', status: 'failed', error: getErrorMessage(err) }],
+      sources: [
+        {
+          name: 'articles',
+          result: 'failed',
+          lastSuccessAt: null,
+          lastAttemptAt: new Date().toISOString(),
+          error: sanitizeDiagnosticError(getErrorMessage(err)),
+        },
+      ],
     });
     log.error('执行失败（best-effort，不阻断后续 build/deploy）', {
-      message: getErrorMessage(err),
+      message: sanitizeDiagnosticError(getErrorMessage(err)),
     });
     const stack = getErrorStack(err);
     if (isVerbose() && stack) console.error(stack);
@@ -1119,4 +1221,6 @@ module.exports = {
   mergeArticlesWithPrevious,
   shouldWriteSourceCache,
   writeSourceCacheIfUsable,
+  writeSourceCacheFile,
+  loadPreviousFeedCache,
 };
