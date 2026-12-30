@@ -29,10 +29,12 @@ git clone https://github.com/rbetree/menav.git
 cd menav
 nvm use
 npm install
-npm run init-config
+npm run init-config -- --template minimal
 ```
 
-- `npm run init-config` 会在 `config/user/` 不存在时从 `config/_default/` 复制完整配置；若已存在则跳过。
+- **新站推荐** `npm run init-config -- --template minimal`：从 `config/templates/minimal/` 初始化只含「常用」与「书签」的 `config/user/`，默认使用内置霞鹜文楷和本地 Font Awesome 图标，不请求外部图标，不含作者个人信息、社交链接与 RSS/GitHub 外部聚合。
+- 兼容路径 `npm run init-config` 会在 `config/user/` 不存在时从 `config/_default/` 复制完整示例配置；若已存在则跳过，不会覆盖或补齐缺失文件。
+- 配置有疑问时运行 `npm run config:doctor`（只读）查看文件、字段、关联 `navigation.id`、原因与最小修复片段。
 - **重要**：配置采用**完全替换策略**（不合并），一旦存在 `config/user/`，构建会完全忽略 `config/_default/`，请勿直接修改 `config/_default/`。
 - 可选导入书签：将浏览器导出的**一份** HTML 放入 `bookmarks/`，运行 `npm run import-bookmarks`（需确定性输出时加 `MENAV_BOOKMARKS_DETERMINISTIC=1`）。无输入时跳过并返回退出码 0；空白、空 `<DL>`、多份文件、子目录候选或符号链接会明确失败且不改动原配置，结果写入 `dev/bookmark-import-result.json`。CLI 默认保留原输入，`npm run dev` 不会自动处理书签。详见[书签导入指南](bookmarks.md)。
 
@@ -55,7 +57,7 @@ npm run build        # 离线构建静态产物到 dist/
 1. Fork 本仓库到个人账号。
 2. 进入 **Actions** 标签页，启用 Workflows。
 3. 进入 **Settings → Pages**，将 Build and deployment 的 Source 设为 **GitHub Actions**。
-4. 在本地克隆仓库，先运行 `npm install`（`init-config` 依赖 esbuild），再运行 `npm run init-config` 初始化 `config/user/`，修改后将 `config/user/` 提交并推送到 `main` 分支，等待 `Build and Deploy Site` 工作流完成。
+4. 在本地克隆仓库，先运行 `npm install`（`init-config` 依赖 esbuild），再运行 `npm run init-config -- --template minimal`（新站推荐）或 `npm run init-config` 初始化 `config/user/`，修改后将 `config/user/` 提交并推送到 `main` 分支，等待 `Build and Deploy Site` 工作流完成。
    - 工作流会自动处理 `bookmarks/*.html`、执行 `npm run sync` 刷新时效性数据并运行 `npm run build`。
    - 默认每天 UTC 02:00 定时刷新（可在 `.github/workflows/deploy.yml` 调整）。
    - 查看站点地址：`gh api repos/{owner}/{repo}/pages --jq .html_url`。

@@ -28,7 +28,7 @@
 
 ```
 config/
-├── _default/           # 默认配置目录
+├── _default/           # 默认配置目录（完整示例）
 │   ├── site.yml        # 默认网站基础配置（含导航配置）
 │   └── pages/          # 默认页面配置
 │       ├── common.yml   # 示例：默认首页（navigation 第一项）
@@ -36,6 +36,12 @@ config/
 │       ├── articles.yml # 文章页
 │       ├── content.yml  # Markdown 内容页
 │       └── bookmarks.yml # 书签页
+├── templates/
+│   └── minimal/        # 最小个人模板（新站推荐，仅含常用与书签）
+│       ├── site.yml
+│       └── pages/
+│           ├── common.yml
+│           └── bookmarks.yml
 └── user/               # 用户配置目录（覆盖默认配置）
     ├── site.yml        # 用户自定义网站配置（含导航配置）
     └── pages/          # 用户自定义页面配置
@@ -43,6 +49,8 @@ config/
         ├── content.yml # Markdown 内容页
         └── ...
 ```
+
+`config/templates/minimal/` 只作为 `npm run init-config -- --template minimal` 的复制来源，不参与运行时配置加载。
 
 ## 配置加载机制
 
@@ -53,11 +61,62 @@ MeNav 配置系统采用"完全替换"策略（不合并），按以下优先级
 
 也就是说：`config/user/` 一旦存在，就需要包含一套完整的配置（例如 `site.yml` 与必要的 `pages/*.yml`），系统不会把缺失部分从默认配置补齐。
 
+### 配置诊断（只读）
+
+```bash
+npm run config:doctor                         # 检查当前生效的配置目录
+npm run config:doctor -- --dir config/user    # 指定配置目录
+npm run config:doctor -- --dir config/templates/minimal
+```
+
+`config:doctor` 只读检查，不写入任何文件；有错误时退出码为 1，仅提示时退出码为 0。每条诊断都包含：文件、字段、关联的 `navigation.id`（能确定时）、原因和可直接粘贴的最小修复片段。
+
+覆盖场景：
+
+| 场景                                                              | 诊断内容                                                    | 级别      |
+| ----------------------------------------------------------------- | ----------------------------------------------------------- | --------- |
+| 配置目录缺失                                                      | 给出 `npm run init-config -- --template minimal`            | 错误      |
+| 缺少 `site.yml`                                                   | 文件、字段、原因与最小 `site.yml` 片段                      | 错误      |
+| 缺少 `pages/` 目录                                                | 列出应创建的 `pages/<id>.yml` 片段                          | 错误      |
+| `navigation[].id` 缺少对应页面文件                                | 关联 `navigation.id`、字段位置与 `pages/<id>.yml` 片段      | 提示      |
+| 隐藏页（`hidden: true`）缺少页面文件                              | 关联 `navigation.id` 与页面片段                             | 提示      |
+| 重复 `navigation[].id`                                            | 重复项字段位置与唯一 id 片段                                | 错误      |
+| 导航 id 与页面文件名疑似错别字                                    | 合并修复提示（改 id 或补页面文件）                          | 提示      |
+| 孤儿页（页面文件未在 navigation 声明）                            | 文件、关联 `navigation.id`，提示 `hidden: true` 或删除文件  | 错误      |
+| schema 字段错误 / 未知字段                                        | 具体文件与字段路径、类型修复片段                            | 错误      |
+| 旧版单文件配置（`config.yml` / `config.yaml` / `navigation.yml`） | 迁移提示与最小片段，见 [迁移示例](migrations/2026-12-31.md) | 错误/提示 |
+
+`npm run init-config` 初始化前会对模板执行同一套诊断校验；已有 `config/user/` 时只输出只读诊断提示，不会自动修复。任何自动修复都应先展示差异并备份原配置；当前版本不提供自动修复。
+
+### 静态配置与动态后台：导入、备份与回退
+
+静态 YAML 形态与动态后台形态是两种互斥的内容源，不要混用：
+
+- 静态构建（`npm run build` / `npm run dev`）只读取 `config/user/`（不存在时读取 `config/_default/`）与本地 `content/`，不读取 D1。
+- 动态公开站构建（`npm run build:snapshot` 或 `MENAV_SNAPSHOT_FILE`）只使用 D1 快照，不读取仓库里的 `config/user/`、`content/` 与 `bookmarks/`。修改 `config/user/` 不会改变动态站点。
+
+**静态 → 动态导入**：
+
+1. 先运行 `npm run config:doctor` 确认静态配置有效。
+2. 运行 `npm run backend:seed` 生成 `workers/.seed.json`（读取当前配置目录的导航、站点、字体、正文与本地图片）。
+3. 登录管理台，在「数据与备份」先导出当前备份，再通过「导入备份 JSON」导入 `workers/.seed.json`；已有页面时需确认替换，替换前系统会自动把当前内容存入历史快照。
+4. 点击「立即发布」，并在发布后核对公开站版本。
+
+**备份**：管理台「数据与备份」可导出 `GET /api/export` 的 JSON 备份；替换类操作会自动保留最近 5 份历史快照。数据库级备份使用 `npx wrangler d1 export <d1-name> --remote --output=backup.sql`（低峰执行）。
+
+**回退**：
+
+- 内容回退：管理台「数据与备份 → 历史快照与回滚」一键回滚；回滚前会把当前内容保存为 `rollback-backup`，回滚作为一次新编辑提交，公开站只在发布核对通过后更新。
+- 代码/Worker 回退：`npx wrangler rollback <version-id>`；Pages 控制台回滚后，后台或 `npm run backend:verify` 会按实际部署产物对齐版本。
+- 数据库回退：`npx wrangler d1 time-travel restore` 会原地覆盖，执行前务必先导出备份。
+
+**动态 → 静态迁移**：从管理台导出备份 JSON 后运行 `npm run backend:export-yaml -- <导出JSON路径> --out config/user`，会还原 `site.yml` 与 `pages/*.yml` 并写回本地图片；衍生缓存不导出，静态构建会重新同步。完整契约与回滚细节见 [动态后端运维手册](backend.md)。
+
 ## 推荐用法
 
 为避免文档与配置字段长期不同步，建议按以下方式使用与维护：
 
-1. **首次使用**：运行 `npm run init-config`，从 `config/_default/` 初始化一套完整的 `config/user/`，再按需修改。
+1. **首次使用**：新站推荐运行 `npm run init-config -- --template minimal`，从 `config/templates/minimal/` 初始化只含「常用」与「书签」的 `config/user/`（内置霞鹜文楷、本地 Font Awesome 图标、不请求外部图标，不含作者个人信息、社交链接、RSS/GitHub 聚合）。无参数兼容路径 `npm run init-config` 仍从 `config/_default/` 复制完整示例配置。`config/user/` 已存在时两种方式都只跳过、不覆盖、不补齐缺失文件。
 2. **字段与结构的权威参考**：
    - 全局配置：[`_default/site.yml`](../config/_default/site.yml)
    - 页面配置：[`_default/pages/`](../config/_default/pages/)
@@ -453,10 +512,11 @@ categories:
 
 3. **配置管理**:
    - 利用模块化结构分类管理配置
-   - 首次使用建议先运行 `npm run init-config`，再修改 `config/user/`
+   - 新站建议先运行 `npm run init-config -- --template minimal`，再修改 `config/user/`；需要完整示例时使用无参数 `npm run init-config`
    - 定期备份您的用户配置
 
 4. **配置验证**:
+   - 修改配置后先运行 `npm run config:doctor` 查看只读诊断与最小修复片段
    - 修改配置后运行 `npm run check`（快速检查：lint + 单元测试 + 构建 + 审计 + 类型检查）
    - 若修改了运行时交互、路由、搜索或页面 DOM 契约，再运行 `npm run check:browser`
    - 需要本地预览时运行 `npm run dev`；如果只想离线使用现有缓存，运行 `npm run dev:offline`（命令入口见 [`../README.md#快速开始`](../README.md#快速开始)）

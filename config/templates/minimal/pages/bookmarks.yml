@@ -1,0 +1,24 @@
+# 最小个人模板书签页：可手动维护，也可由书签导入工具生成。
+title: 书签
+subtitle: 我的书签
+template: bookmarks
+
+categories:
+  - name: 常用网站
+    icon: fas fa-star
+    sites:
+      - name: GitHub
+        url: https://github.com
+        icon: fab fa-github
+        description: 代码托管平台
+      - name: 知乎
+        url: https://www.zhihu.com
+        icon: fas fa-question-circle
+        description: 中文问答社区
+  - name: 工具
+    icon: fas fa-tools
+    sites:
+      - name: Can I Use
+        url: https://caniuse.com
+        icon: fas fa-browser
+        description: 浏览器兼容性查询

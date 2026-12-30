@@ -81,7 +81,7 @@ menav/
 1. **Fork 本仓库**到你的 GitHub 账号。
 2. **先启用工作流，再推送**：进入仓库 **Actions** 页面，点击启用 Workflows。Fork 仓库默认不运行 Actions，推送之后再启用不会补触发，必须先启用。
 3. 进入 **Settings → Pages**，将 Build and deployment 的 Source 设为 **GitHub Actions**。
-4. 在本地克隆仓库，先运行 `npm install`，再运行 `npm run init-config` 初始化 `config/user/`；修改后将 `config/user/` 提交并推送到 `main` 分支，等待自动部署。若工作流未启动，在 Actions 页面手动运行 `Build and Deploy Site`。
+4. 在本地克隆仓库，先运行 `npm install`，再运行 `npm run init-config -- --template minimal`（新站推荐，仅含常用与书签）或 `npm run init-config`（完整示例）初始化 `config/user/`；修改后将 `config/user/` 提交并推送到 `main` 分支，等待自动部署。若工作流未启动，在 Actions 页面手动运行 `Build and Deploy Site`。
 
 > GitHub Pages 需要公开仓库。私有仓库请改用 Cloudflare Pages、Vercel 等第三方托管，并设置 `ENABLE_GITHUB_PAGES=false`。
 
@@ -95,7 +95,9 @@ menav/
 git clone https://github.com/rbetree/menav.git
 cd menav
 npm install
-npm run init-config      # 从 config/_default/ 初始化 config/user/
+npm run init-config -- --template minimal  # 新站推荐：仅含常用与书签，内置文楷与本地图标
+npm run init-config      # 兼容路径：从 config/_default/ 初始化完整示例
+npm run config:doctor    # 只读配置诊断，给出文件、字段与最小修复片段
 npm run dev              # 同步缓存、构建并启动本地预览（默认 http://localhost:5173）
 ```
 
