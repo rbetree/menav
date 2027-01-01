@@ -67,8 +67,8 @@ async function runRouteContract(page, baseUrl) {
       boxShadow: style?.boxShadow || '',
     };
   });
-  assert.match(categoryCardStyle.backgroundImage, /linear-gradient/, '分类大卡片应保留渐变背景');
-  assert.notEqual(categoryCardStyle.boxShadow, 'none', '分类大卡片应有阴影与页面背景区分');
+  assert.equal(categoryCardStyle.backgroundImage, 'none', '分类容器应保持扁平，不再使用渐变背景');
+  assert.equal(categoryCardStyle.boxShadow, 'none', '分类容器应保持扁平，不再使用卡片阴影');
 
   const routeState = await page.evaluate(() => {
     const navItems = Array.from(document.querySelectorAll('.nav-item[data-page]'));
