@@ -122,6 +122,64 @@ function getMatchIndex(match: RegExpMatchArray): number {
   return typeof match.index === 'number' ? match.index : 0;
 }
 
+type TagAttributes = Record<string, string>;
+
+// HTML 属性名大小写不敏感，值可为双引号、单引号或无引号；按首次出现的属性为准
+function parseTagAttributes(rawAttributes: string): TagAttributes {
+  const attrs: TagAttributes = {};
+  const attrRegex = /([^\s"'=<>`/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let match;
+  while ((match = attrRegex.exec(rawAttributes)) !== null) {
+    const name = match[1].toLowerCase();
+    if (name in attrs) continue;
+    attrs[name] = decodeHtmlEntities(match[2] ?? match[3] ?? match[4] ?? '');
+  }
+  return attrs;
+}
+
+type BookmarkLinkMatch = {
+  index: number;
+  attrs: TagAttributes;
+  text: string;
+};
+
+// Netscape 书签链接允许标签大小写、属性顺序与引号风格不同；只匹配带 href 属性的 <A>
+function findLinkMatches(content: string): BookmarkLinkMatch[] {
+  const results: BookmarkLinkMatch[] = [];
+  const linkRegex = /<dt\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = linkRegex.exec(content)) !== null) {
+    const attrs = parseTagAttributes(match[1]);
+    if (!('href' in attrs)) continue;
+    results.push({ index: match.index, attrs, text: match[2] });
+  }
+  return results;
+}
+
+function isInsideRanges(position: number, ranges: Range[]): boolean {
+  for (const range of ranges) {
+    if (position >= range.start && position < range.end) return true;
+  }
+  return false;
+}
+
+function buildBookmarkSite(link: BookmarkLinkMatch): BookmarkSite {
+  const url = link.attrs.href ?? '';
+  return {
+    name: decodeHtmlEntities(link.text).trim(),
+    url,
+    icon: inferBookmarkIcon(url),
+    description: '',
+  };
+}
+
+// 仅收集容器内不属于任何文件夹的链接（根级书签）
+function extractTopLevelSites(content: string, ranges: Range[]): BookmarkSite[] {
+  return findLinkMatches(content)
+    .filter((link) => !isInsideRanges(link.index, ranges))
+    .map(buildBookmarkSite);
+}
+
 // 解析书签HTML内容，支持2-4层级嵌套结构
 function parseBookmarks(htmlContent: string, logger?: ParserLogger): BookmarksData {
   const log = logger ?? consoleLogger;
@@ -182,9 +240,9 @@ function parseBookmarks(htmlContent: string, logger?: ParserLogger): BookmarksDa
     const barContent = sliceFolded(text, bookmarkBarContentStart, bookmarkBarContentEnd);
     const bar = barContent.source;
 
-    // 现在提取书签栏内所有子文件夹的范围
+    // 现在提取书签栏内所有子文件夹的范围（标签大小写不敏感）
     const subfolderRanges: Range[] = [];
-    const folderRegex = /<DT><H3[^>]*>([^<]+)<\/H3>/g;
+    const folderRegex = /<dt\b[^>]*>\s*<h3\b[^>]*>([^<]+)<\/h3>/gi;
     let folderMatch;
     while ((folderMatch = folderRegex.exec(bar)) !== null) {
       const folderStart = folderMatch.index + folderMatch[0].length;
@@ -223,33 +281,7 @@ function parseBookmarks(htmlContent: string, logger?: ParserLogger): BookmarksDa
     }
 
     // 提取不在任何子文件夹范围内的书签
-    const rootSites: BookmarkSite[] = [];
-    const bookmarkRegex = /<DT><A HREF="([^"]+)"[^>]*>(.*?)<\/A>/g;
-    let bookmarkMatch;
-    while ((bookmarkMatch = bookmarkRegex.exec(bar)) !== null) {
-      const bookmarkPos = bookmarkMatch.index;
-      // 浏览器导出的书签会将 & 编码为 &amp;，需先解码实体再写入站点名称与 URL
-      const url = decodeHtmlEntities(bookmarkMatch[1]);
-      const name = decodeHtmlEntities(bookmarkMatch[2]).trim();
-
-      // 检查这个书签是否在任何子文件夹范围内
-      let inFolder = false;
-      for (const folder of subfolderRanges) {
-        if (bookmarkPos >= folder.start && bookmarkPos < folder.end) {
-          inFolder = true;
-          break;
-        }
-      }
-
-      if (!inFolder) {
-        rootSites.push({
-          name,
-          url,
-          icon: inferBookmarkIcon(url),
-          description: '',
-        });
-      }
-    }
+    const rootSites = extractTopLevelSites(bar, subfolderRanges);
 
     return { hasToolbar: true, barContent, rootSites };
   }
@@ -263,9 +295,9 @@ function parseBookmarks(htmlContent: string, logger?: ParserLogger): BookmarksDa
     const folders: BookmarkCategory[] = [];
     const content = text.source;
 
-    // 第一步：扫描所有文件夹，记录它们的完整范围
+    // 第一步：扫描所有文件夹，记录它们的完整范围（标签大小写不敏感）
     const folderRanges: FolderRange[] = [];
-    const scanRegex = /<DT><H3([^>]*)>(.*?)<\/H3>/g;
+    const scanRegex = /<dt\b[^>]*>\s*<h3\b([^>]*)>([\s\S]*?)<\/h3>/gi;
     let scanMatch;
     while ((scanMatch = scanRegex.exec(content)) !== null) {
       const folderName = decodeHtmlEntities(scanMatch[2]).trim();
@@ -345,7 +377,7 @@ function parseBookmarks(htmlContent: string, logger?: ParserLogger): BookmarksDa
       };
 
       // 检查是否包含子文件夹 - 创建新的正则实例避免干扰主循环
-      const testFolderRegex = /<DT><H3([^>]*)>(.*?)<\/H3>/;
+      const testFolderRegex = /<dt\b[^>]*>\s*<h3\b[^>]*>[\s\S]*?<\/h3>/i;
       const hasSubfolders = testFolderRegex.test(folderContent.source);
 
       // 先解析当前层级的书签
@@ -402,7 +434,7 @@ function parseBookmarks(htmlContent: string, logger?: ParserLogger): BookmarksDa
 
     // 首先找到所有子文件夹的范围
     const subfolderRanges: Range[] = [];
-    const folderRegex = /<DT><H3[^>]*>([^<]+)<\/H3>/g;
+    const folderRegex = /<dt\b[^>]*>\s*<h3\b[^>]*>([^<]+)<\/h3>/gi;
     let folderMatch;
     while ((folderMatch = folderRegex.exec(content)) !== null) {
       const folderStart = folderMatch.index;
@@ -442,39 +474,12 @@ function parseBookmarks(htmlContent: string, logger?: ParserLogger): BookmarksDa
     }
 
     // 现在提取不在任何子文件夹范围内的书签
-    const bookmarkRegex = /<DT><A HREF="([^"]+)"[^>]*>(.*?)<\/A>/g;
-    let bookmarkMatch;
-    while ((bookmarkMatch = bookmarkRegex.exec(content)) !== null) {
-      const bookmarkPos = bookmarkMatch.index;
-      // 浏览器导出的书签会将 & 编码为 &amp;，需先解码实体再写入站点名称与 URL
-      const url = decodeHtmlEntities(bookmarkMatch[1]);
-      const name = decodeHtmlEntities(bookmarkMatch[2]).trim();
-
-      // 检查这个书签是否在任何子文件夹范围内
-      let inSubfolder = false;
-      for (const folder of subfolderRanges) {
-        if (bookmarkPos >= folder.start && bookmarkPos < folder.end) {
-          inSubfolder = true;
-          break;
-        }
-      }
-
-      if (!inSubfolder) {
-        sites.push({
-          name,
-          url,
-          icon: inferBookmarkIcon(url),
-          description: '',
-        });
-      }
-    }
-
-    return sites;
+    return extractTopLevelSites(content, subfolderRanges);
   }
 
   // 开始解析:书签栏边界与根书签只扫描一次,下方主流程直接复用扫描结果
   const located = extractBookmarkBar(html);
-  const rootSites = located.rootSites;
+  let rootSites = located.rootSites;
 
   if (located.barContent === null) {
     if (located.hasToolbar) {
@@ -508,6 +513,8 @@ function parseBookmarks(htmlContent: string, logger?: ParserLogger): BookmarksDa
         dlEnd = pos - DL_CLOSE.length;
         const bookmarksBarContent = sliceFolded(html, dlStart, dlEnd);
         bookmarks.categories = parseNestedFolder(bookmarksBarContent);
+        // 无书签栏时，第一个容器内不属于任何文件夹的顶层链接同样归入根目录书签
+        rootSites = parseSitesInFolder(bookmarksBarContent);
       }
     }
   } else {

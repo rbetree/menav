@@ -74,7 +74,7 @@
   "license": "AGPL-3.0-only",
   "dependencies": {
     "@fortawesome/fontawesome-free": "6.7.2",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "lxgw-wenkai-webfont": "1.7.0",
     "markdown-it": "^14.3.3",
     "rss-parser": "^3.13.0",
