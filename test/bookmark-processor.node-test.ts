@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 
 const { parseBookmarks } = require('../src/lib/bookmarks/parser.ts');
+const { normalizeBookmarkCategories } = require('../src/lib/bookmarks/import-rules.ts');
 const { generateBookmarksYaml } = require('../src/lib/bookmarks/serializer.ts');
 const { upsertBookmarksNavInSiteYml } = require('../src/lib/bookmarks/writer.ts');
 const {
@@ -82,6 +83,180 @@ test('parseBookmarks：解码 HTML 实体（&amp;/&#39; 等）并正确写入名
   const tools = bookmarks.categories.find((c) => c.name === '工具 & 资料');
   assert.ok(tools, '文件夹名中的实体应解码');
   assert.equal(tools.sites[0].name, 'Docs');
+});
+
+test('parseBookmarks：无书签栏时顶层散落链接归入根目录书签，不重复抓取子文件夹链接', () => {
+  const html = `
+<DL><p>
+  <DT><A HREF="https://example.com/top-a">顶层 A</A>
+  <DT><A HREF="https://example.com/top-b">顶层 B</A>
+  <DT><H3>文件夹</H3>
+  <DL><p>
+    <DT><A HREF="https://example.com/inner">文件夹内</A>
+  </DL><p>
+</DL><p>
+`;
+  const bookmarks = parseBookmarks(html);
+  assert.equal(bookmarks.categories[0].name, '根目录书签');
+  assert.deepEqual(
+    bookmarks.categories[0].sites.map((site) => site.name),
+    ['顶层 A', '顶层 B']
+  );
+  const folder = bookmarks.categories.find((c) => c.name === '文件夹');
+  assert.ok(folder, '应解析出文件夹分类');
+  assert.deepEqual(
+    folder.sites.map((site) => site.name),
+    ['文件夹内']
+  );
+  const names = bookmarks.categories.flatMap((c) => (c.sites || []).map((s) => s.name));
+  assert.equal(new Set(names).size, names.length, '根级与文件夹内链接不应重复');
+});
+
+test('parseBookmarks：带书签栏时根级书签与文件夹内书签都保留（对照）', () => {
+  const html = `
+<DL><p>
+  <DT><H3 PERSONAL_TOOLBAR_FOLDER="true">书签栏</H3>
+  <DL><p>
+    <DT><A HREF="https://example.com/bar-root">书签栏根链接</A>
+    <DT><H3>文件夹</H3>
+    <DL><p>
+      <DT><A HREF="https://example.com/bar-inner">书签栏文件夹链接</A>
+    </DL><p>
+  </DL><p>
+</DL><p>
+`;
+  const bookmarks = parseBookmarks(html);
+  assert.equal(bookmarks.categories[0].name, '根目录书签');
+  assert.deepEqual(
+    bookmarks.categories[0].sites.map((site) => site.name),
+    ['书签栏根链接']
+  );
+  const folder = bookmarks.categories.find((c) => c.name === '文件夹');
+  assert.deepEqual(
+    folder.sites.map((site) => site.name),
+    ['书签栏文件夹链接']
+  );
+});
+
+test('parseBookmarks：空 HREF 与空白 HREF 进入规范化无效项并计入 skipped', () => {
+  const html = `
+<DL><p>
+  <DT><H3>空地址对照</H3>
+  <DL><p>
+    <DT><A HREF="https://example.com/ok">有效链接</A>
+    <DT><A HREF="">空地址链接</A>
+    <DT><A HREF="   ">空白地址链接</A>
+  </DL><p>
+</DL><p>
+`;
+  const parsed = parseBookmarks(html);
+  const normalized = normalizeBookmarkCategories(parsed.categories);
+  assert.equal(normalized.valid, 1);
+  assert.equal(normalized.skipped, 2);
+  assert.deepEqual(normalized.invalid.map((item) => item.reason).sort(), [
+    'empty-url',
+    'empty-url',
+  ]);
+  assert.deepEqual(normalized.invalid.map((item) => item.name).sort(), [
+    '空地址链接',
+    '空白地址链接',
+  ]);
+});
+
+test('parseBookmarks：兼容标签大小写、单/双引号与属性顺序，实体仍解码', () => {
+  const html = `
+<dl><p>
+  <dt><h3>格式边界</h3>
+  <dl><p>
+    <DT><A HREF="https://example.com/upper">大写双引号</A>
+    <dt><a href="https://example.com/lower">小写双引号</a>
+    <DT><A TARGET="_blank" HREF='https://example.com/single'>单引号且属性在前</A>
+    <DT><A ADD_DATE="1735600000" HREF="https://example.com/amp?a=1&amp;b=2">实体编码</A>
+    <DT><A HREF='https://example.com/space'>单引号空格</A>
+  </dl><p>
+</dl><p>
+`;
+  const bookmarks = parseBookmarks(html);
+  assert.equal(bookmarks.categories[0].name, '格式边界');
+  const sites = bookmarks.categories[0].sites;
+  assert.deepEqual(
+    sites.map((site) => site.name),
+    ['大写双引号', '小写双引号', '单引号且属性在前', '实体编码', '单引号空格']
+  );
+  assert.equal(sites[3].url, 'https://example.com/amp?a=1&b=2');
+});
+
+test('parseBookmarks：无书签栏嵌套仍保留四层截断计数且不重复', () => {
+  const html = `
+<DL><p>
+  <DT><A HREF="https://example.com/root">根链接</A>
+  <DT><H3>L1</H3>
+  <DL><p>
+    <DT><A HREF="https://example.com/l1">L1 链接</A>
+    <DT><H3>L2</H3>
+    <DL><p>
+      <DT><H3>L3</H3>
+      <DL><p>
+        <DT><H3>L4</H3>
+        <DL><p>
+          <DT><A HREF="https://example.com/l4">L4 链接</A>
+          <DT><H3>L5</H3>
+          <DL><p>
+            <DT><A HREF="https://example.com/l5">L5 链接</A>
+          </DL><p>
+        </DL><p>
+      </DL><p>
+    </DL><p>
+  </DL><p>
+</DL><p>
+`;
+  const parsed = parseBookmarks(html);
+  assert.equal(parsed.truncated, 1);
+  const normalized = normalizeBookmarkCategories(parsed.categories);
+  assert.equal(normalized.valid, 3);
+  assert.equal(normalized.skipped, 0);
+  const names = [];
+  const walk = (nodes) => {
+    for (const node of nodes || []) {
+      for (const site of node.sites || []) names.push(site.name);
+      walk(node.subcategories);
+      walk(node.groups);
+      walk(node.subgroups);
+    }
+  };
+  walk(parsed.categories);
+  assert.equal(new Set(names).size, names.length, '各级链接不应重复');
+  assert.ok(!JSON.stringify(parsed).includes('L5 链接'), '超过四层的内容应被截断');
+});
+
+test('书签导入 CLI：无书签栏顶层链接与空 HREF 的计数与写入结果', () => {
+  const dir = createTempRepo();
+  try {
+    writeUserConfig(dir);
+    const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+  <DT><A HREF="https://example.com/root">顶层根链接</A>
+  <DT><A HREF="">空地址</A>
+  <DT><H3>文件夹</H3>
+  <DL><p>
+    <DT><A HREF="https://example.com/inner">文件夹内链接</A>
+  </DL><p>
+</DL><p>
+`;
+    writeInput(dir, 'export.html', html);
+    const run = runCli(dir);
+    assert.equal(run.status, 0, run.stderr || run.stdout);
+    const result = readResultFile(dir, DEFAULT_RESULT_FILE);
+    assert.equal(result.status, 'succeeded');
+    assert.deepEqual(result.counts, { valid: 2, skipped: 1, truncated: 0 });
+    const generated = fs.readFileSync(path.join(dir, 'config/user/pages/bookmarks.yml'), 'utf8');
+    assert.ok(generated.includes('根目录书签'), '无书签栏时顶层链接应归入根目录书签');
+    assert.ok(generated.includes('https://example.com/root'));
+    assert.ok(generated.includes('https://example.com/inner'));
+    assert.equal(generated.includes('空地址'), false, '空 HREF 不应写入配置');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('page-data：subgroups（第4层）应保留给 Astro 页面渲染', () => {
