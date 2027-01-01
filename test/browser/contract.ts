@@ -600,22 +600,29 @@ async function runSidebarBreakpointContract(page, baseUrl) {
     title.textContent = '很长的站点标题'.repeat(8);
     const style = getComputedStyle(title);
     const layout = {
-      lineClamp: style.webkitLineClamp || '',
       overflow: style.overflow || '',
+      textOverflow: style.textOverflow || '',
       whiteSpace: style.whiteSpace || '',
+      lineHeight: parseFloat(style.lineHeight) || 0,
       clientHeight: title.clientHeight,
       scrollHeight: title.scrollHeight,
+      clientWidth: title.clientWidth,
+      scrollWidth: title.scrollWidth,
     };
     title.textContent = original;
     return layout;
   });
   assert.ok(mobileTitleLayout, '浏览器契约需要一张可测量标题的站点卡片');
-  assert.equal(mobileTitleLayout.lineClamp, '2', '移动端标题最多显示两行');
-  assert.equal(mobileTitleLayout.overflow, 'hidden', '移动端标题超出两行应隐藏');
-  assert.equal(mobileTitleLayout.whiteSpace, 'normal', '移动端标题应允许换行');
+  assert.equal(mobileTitleLayout.whiteSpace, 'nowrap', '移动端标题应固定一行');
+  assert.equal(mobileTitleLayout.overflow, 'hidden', '移动端标题超出应隐藏');
+  assert.equal(mobileTitleLayout.textOverflow, 'ellipsis', '移动端标题超长应显示省略号');
   assert.ok(
-    mobileTitleLayout.scrollHeight > mobileTitleLayout.clientHeight + 1,
-    '移动端标题超过两行应被截断：' + JSON.stringify(mobileTitleLayout)
+    mobileTitleLayout.scrollWidth > mobileTitleLayout.clientWidth + 1,
+    '移动端超长标题应横向截断：' + JSON.stringify(mobileTitleLayout)
+  );
+  assert.ok(
+    mobileTitleLayout.clientHeight <= Math.ceil(mobileTitleLayout.lineHeight) + 2,
+    '移动端标题不应换成多行撑高卡片：' + JSON.stringify(mobileTitleLayout)
   );
 
   // 窄屏加载时也保留偏好，回到桌面再恢复折叠
@@ -1664,12 +1671,7 @@ async function runMobileHomeContract(browser, baseUrl) {
         const element = document.querySelector(selector);
         return element ? getComputedStyle(element) : null;
       };
-      const order = [
-        '.dashboard-welcome',
-        '.dashboard-clock-card',
-        '#todo-summary-toggle',
-        '.page.active .category',
-      ];
+      const order = ['.dashboard-welcome', '.page.active .category'];
       const allNodes = Array.from(document.querySelectorAll('*'));
       const cards = Array.from(document.querySelectorAll('.page.active .category .site-card'))
         .slice(0, 2)
@@ -1690,17 +1692,24 @@ async function runMobileHomeContract(browser, baseUrl) {
         hintDisplay: style('.search-shortcut-hint')?.display || '',
         welcome: rect('.dashboard-welcome'),
         welcomeTitleFontSize: parseFloat(style('.welcome-title')?.fontSize || '0'),
-        clock: rect('.dashboard-clock-card'),
-        clockDisplay: style('.dashboard-clock-card')?.display || '',
-        todoStatsCollapsed:
-          document.querySelector('.dashboard-stats')?.classList.contains('todo-collapsed') || false,
-        todoPanelDisplay: style('#todo-panel')?.display || '',
-        todoToggleDisplay: style('#todo-summary-toggle')?.display || '',
-        todoExpanded:
-          document.querySelector('#todo-summary-toggle')?.getAttribute('aria-expanded') || '',
-        todoControls:
-          document.querySelector('#todo-summary-toggle')?.getAttribute('aria-controls') || '',
-        todoSummary: document.querySelector('#todo-summary-text')?.textContent || '',
+        clockCard: Boolean(document.querySelector('.dashboard-clock-card')),
+        todoModule: Boolean(
+          document.querySelector('.dashboard-stats, #todo-summary-toggle, #todo-panel, #todo-list')
+        ),
+        inlineClock: rect('#dashboard-clock'),
+        inlineDate: rect('#dashboard-date'),
+        mobileButtonsDisplay: style('.mobile-buttons')?.display || '',
+        bottomNavDisplay: style('.bottom-nav')?.display || '',
+        bottomNav: rect('.bottom-nav'),
+        bottomNavItems: Array.from(document.querySelectorAll('.bottom-nav-item')).map((element) => {
+          const box = element.getBoundingClientRect();
+          return {
+            page: element.getAttribute('data-page') || '',
+            active: element.classList.contains('active'),
+            height: box.height,
+            width: box.width,
+          };
+        }),
         firstCategoryName:
           document.querySelector('.page.active .category')?.getAttribute('data-name') || '',
         firstCategory: rect('.page.active .category'),
@@ -1724,15 +1733,34 @@ async function runMobileHomeContract(browser, baseUrl) {
     );
     assert.ok(firstScreen.searchInput && firstScreen.searchInput.width > 0);
     assert.equal(firstScreen.hintDisplay, 'none', '触屏应隐藏 Ctrl+K 视觉提示');
-    assert.equal(firstScreen.clockDisplay, 'flex', '移动端应显示压缩时钟');
-    assert.ok(firstScreen.clock && firstScreen.clock.height <= 64, '移动端时钟应压缩');
-    assert.ok(firstScreen.welcomeTitleFontSize <= 28, '移动端问候标题应缩小');
-    assert.equal(firstScreen.todoStatsCollapsed, true, '移动端待办默认折叠为摘要');
-    assert.equal(firstScreen.todoPanelDisplay, 'none', '折叠时待办面板应隐藏');
-    assert.notEqual(firstScreen.todoToggleDisplay, 'none', '移动端应显示待办摘要按钮');
-    assert.equal(firstScreen.todoExpanded, 'false');
-    assert.equal(firstScreen.todoControls, 'todo-panel');
-    assert.match(firstScreen.todoSummary, /^待办 2 项 · 1 项已完成$/);
+    assert.equal(firstScreen.clockCard, false, '不应再渲染独立时间卡片');
+    assert.equal(firstScreen.todoModule, false, '待办模块及操作入口应移除');
+    assert.ok(firstScreen.inlineClock && firstScreen.inlineClock.width > 0, '时间应并入标题区域');
+    assert.ok(firstScreen.inlineDate && firstScreen.inlineDate.width > 0, '日期应并入标题区域');
+    assert.ok(firstScreen.welcomeTitleFontSize <= 28, '移动端标题应缩小');
+    assert.equal(firstScreen.mobileButtonsDisplay, 'none', '手机顶部菜单按钮应由底部 TAB 取代');
+    assert.equal(firstScreen.bottomNavDisplay, 'flex', '手机应显示底部悬浮 TAB');
+    assert.equal(firstScreen.bottomNavItems.length, 5, '底部 TAB 应复用当前导航项');
+    assert.equal(
+      firstScreen.bottomNavItems.filter((item) => item.active).length,
+      1,
+      '底部 TAB 当前页应且仅应高亮一项'
+    );
+    assert.equal(
+      firstScreen.bottomNavItems.find((item) => item.active)?.page,
+      'common',
+      '底部 TAB 初始应高亮常用页'
+    );
+    assert.ok(
+      firstScreen.bottomNavItems.every((item) => item.height >= 44),
+      '底部 TAB 触控高度应不小于 44px'
+    );
+    assert.ok(
+      firstScreen.bottomNav &&
+        firstScreen.bottomNav.bottom <= firstScreen.viewport.height &&
+        firstScreen.bottomNav.top > firstScreen.viewport.height - 140,
+      '底部 TAB 应位于手机视口底部并预留安全区'
+    );
     assert.equal(firstScreen.firstCategoryName, '置顶', '首页首个分类应为置顶');
     assert.ok(firstScreen.cards.length >= 2, '置顶分类应至少有一行卡片');
     assert.ok(
@@ -1761,66 +1789,30 @@ async function runMobileHomeContract(browser, baseUrl) {
     );
     assert.ok(firstScreen.scrollWidth <= firstScreen.innerWidth, '390 宽不应横向溢出');
 
-    // 保留已有待办数据，并验证摘要展开与键盘顺序
+    // 待办模块移除后，既有浏览器数据保持原样且不渲染任何待办入口
     await page.evaluate(() => {
       localStorage.setItem(
         'menav_todos_v1',
         JSON.stringify([
           { text: '保留任务', done: false },
           { text: '已完成任务', done: true },
-          { text: '第三项', done: false },
         ])
       );
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForMenav(page);
     await waitForBodyLoaded(page);
-    assert.match(await page.textContent('#todo-summary-text'), /^待办 3 项 · 1 项已完成$/);
-
-    await page.focus('#search');
-    await page.keyboard.press('Tab');
     assert.equal(
-      await page.evaluate(() => document.activeElement?.id || ''),
-      'todo-summary-toggle',
-      '折叠状态下 Tab 应到待办摘要'
-    );
-
-    await page.keyboard.press('Enter');
-    assert.equal(await page.getAttribute('#todo-summary-toggle', 'aria-expanded'), 'true');
-    assert.equal(
-      await page.evaluate(() => getComputedStyle(document.getElementById('todo-panel')).display),
-      'flex'
-    );
-    assert.equal(await page.locator('#todo-list .todo-item').count(), 3);
-    assert.deepEqual(
-      await page.evaluate(() =>
-        Array.from(document.querySelectorAll('#todo-list .todo-text')).map(
-          (node) => node.textContent
-        )
+      await page.evaluate(
+        () => document.querySelector('.dashboard-stats, #todo-summary-toggle, #todo-list') !== null
       ),
-      ['保留任务', '已完成任务', '第三项']
+      false,
+      '页面不应再渲染待办模块或操作入口'
     );
-
-    await page.keyboard.press('Tab');
-    assert.equal(
-      await page.evaluate(() => Boolean(document.activeElement?.classList.contains('add-btn'))),
-      true,
-      '展开后 Tab 应进入待办面板'
-    );
-
-    await page.locator('#todo-list .todo-checkbox').first().check();
-    assert.match(await page.textContent('#todo-summary-text'), /^待办 3 项 · 2 项已完成$/);
-
-    await page.focus('#todo-summary-toggle');
-    await page.keyboard.press('Enter');
-    assert.equal(await page.getAttribute('#todo-summary-toggle', 'aria-expanded'), 'false');
-    assert.equal(
-      await page.evaluate(() => getComputedStyle(document.getElementById('todo-panel')).display),
-      'none'
-    );
-    assert.equal(
-      await page.evaluate(() => document.activeElement?.id || ''),
-      'todo-summary-toggle'
+    assert.match(
+      await page.evaluate(() => localStorage.getItem('menav_todos_v1') || ''),
+      /保留任务/,
+      '既有待办数据不应被清空'
     );
 
     // 触屏隐藏提示但实体键盘仍可调用 Ctrl+K
@@ -1883,38 +1875,58 @@ async function runMobileHomeContract(browser, baseUrl) {
       'common'
     );
 
-    // 菜单焦点归还、前进后退与直达链接
-    await page.click('.menu-toggle');
-    await page.waitForFunction(() =>
-      document.querySelector('.sidebar')?.classList.contains('active')
-    );
-    await page.click('.nav-item[data-page="projects"]');
+    // 底部 TAB 路由、当前页高亮、前进后退与直达链接
+    await page.click('.bottom-nav-item[data-page="projects"]');
     await waitForRouteState(page, { pageId: 'projects' });
-    if (
-      await page.evaluate(() => document.querySelector('.sidebar')?.classList.contains('active'))
-    ) {
-      await page.keyboard.press('Escape');
-      await page.waitForFunction(
-        () => !document.querySelector('.sidebar')?.classList.contains('active')
-      );
-    }
+    assert.equal(
+      await page.evaluate(
+        () => document.querySelector('.bottom-nav-item.active')?.getAttribute('data-page') || ''
+      ),
+      'projects',
+      '底部 TAB 应高亮当前页'
+    );
+    await page.waitForTimeout(400);
+    const indicatorState = await page.evaluate(() => {
+      const indicator = document.querySelector('.bottom-nav-indicator');
+      const active = document.querySelector('.bottom-nav-item.active');
+      if (!indicator || !active) return null;
+      const ir = indicator.getBoundingClientRect();
+      const ar = active.getBoundingClientRect();
+      return {
+        left: Math.round(ir.left),
+        activeLeft: Math.round(ar.left),
+        width: Math.round(ir.width),
+        activeWidth: Math.round(ar.width),
+        ready: indicator.classList.contains('is-ready'),
+      };
+    });
+    assert.ok(
+      indicatorState &&
+        indicatorState.ready &&
+        Math.abs(indicatorState.left - indicatorState.activeLeft) <= 1 &&
+        Math.abs(indicatorState.width - indicatorState.activeWidth) <= 1,
+      '底部 TAB 指示块应滑到当前页：' + JSON.stringify(indicatorState)
+    );
     await page.goBack({ waitUntil: 'domcontentloaded' });
     await waitForRouteState(page, { pageId: 'common' });
+    assert.equal(
+      await page.evaluate(
+        () => document.querySelector('.bottom-nav-item.active')?.getAttribute('data-page') || ''
+      ),
+      'common'
+    );
     await page.goForward({ waitUntil: 'domcontentloaded' });
     await waitForRouteState(page, { pageId: 'projects' });
 
-    await page.click('.menu-toggle');
-    await page.waitForFunction(() =>
-      document.querySelector('.sidebar')?.classList.contains('active')
-    );
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(
-      () => !document.querySelector('.sidebar')?.classList.contains('active')
-    );
+    // 底部 TAB 键盘操作
+    await page.focus('.bottom-nav-item[data-page="common"]');
+    await page.keyboard.press('Enter');
+    await waitForRouteState(page, { pageId: 'common' });
     assert.equal(
-      await page.evaluate(() => document.activeElement?.classList.contains('menu-toggle') || false),
-      true,
-      'Escape 关闭菜单后焦点应回到菜单按钮'
+      await page.evaluate(
+        () => document.querySelector('.bottom-nav-item.active')?.getAttribute('data-page') || ''
+      ),
+      'common'
     );
 
     await openPage(page, baseUrl, '/?page=bookmarks');
@@ -1922,9 +1934,12 @@ async function runMobileHomeContract(browser, baseUrl) {
     const deepLink = await page.evaluate(() => ({
       activePageId: document.querySelector('.page.active')?.id || '',
       activeNavId: document.querySelector('.nav-item.active')?.getAttribute('data-page') || '',
+      activeBottomNavId:
+        document.querySelector('.bottom-nav-item.active')?.getAttribute('data-page') || '',
     }));
     assert.equal(deepLink.activePageId, 'bookmarks');
     assert.equal(deepLink.activeNavId, 'bookmarks');
+    assert.equal(deepLink.activeBottomNavId, 'bookmarks');
     await assertNoHorizontalOverflow(page, '390 书签深链接');
   } finally {
     await context.close();
@@ -1977,12 +1992,10 @@ async function runMobileResponsiveContract(browser, baseUrl) {
             light: document.documentElement.classList.contains('light-theme'),
             search: rect('.search-container'),
             firstCard: rect('.page.active .category .site-card'),
-            clockDisplay: style('.dashboard-clock-card')?.display || '',
-            panelDisplay: style('#todo-panel')?.display || '',
-            panelHeight: rect('#todo-panel')?.height || 0,
-            toggleDisplay: style('#todo-summary-toggle')?.display || '',
-            todoSummaryColor: style('.todo-summary-text')?.color || '',
-            todoSummaryBg: style('#todo-summary-toggle')?.backgroundColor || '',
+            bottomNavDisplay: style('.bottom-nav')?.display || '',
+            bottomNavHeight: rect('.bottom-nav')?.height || 0,
+            bottomNavItemCount: document.querySelectorAll('.bottom-nav-item').length,
+            sidebarDisplay: style('.sidebar')?.display || '',
             tokens: {
               textColor: tokens.getPropertyValue('--text-color').trim(),
               textMuted: tokens.getPropertyValue('--text-muted').trim(),
@@ -2018,13 +2031,14 @@ async function runMobileResponsiveContract(browser, baseUrl) {
         assert.ok(contrastRatio(muted, bg) >= 4.5, `${label} 背景次要文字对比度不足`);
         assert.ok(contrastRatio(bright, cardBg) >= 4.5, `${label} 标题对比度不足`);
         assert.ok(contrastRatio(accent, bg) >= 4.5, `${label} 强调色对比度不足`);
-        if (state.todoSummaryBg && state.todoSummaryColor) {
-          const summaryBg = parseCssColor(state.todoSummaryBg);
-          const summaryColor = parseCssColor(state.todoSummaryColor);
-          assert.ok(
-            summaryBg && summaryColor && contrastRatio(summaryColor, summaryBg) >= 4.5,
-            `${label} 待办摘要对比度不足`
-          );
+
+        if (viewport.width <= 768) {
+          assert.equal(state.bottomNavDisplay, 'flex', `${label} 手机应显示底部悬浮 TAB`);
+          assert.ok(state.bottomNavItemCount >= 5, `${label} 底部 TAB 应复用导航项`);
+          assert.ok(state.bottomNavHeight >= 44, `${label} 底部 TAB 触控高度应足够`);
+        } else {
+          assert.equal(state.bottomNavDisplay, 'none', `${label} 桌面不应显示底部 TAB`);
+          assert.notEqual(state.sidebarDisplay, 'none', `${label} 桌面侧栏应保留`);
         }
 
         if (viewport.width <= 430) {
@@ -2032,19 +2046,12 @@ async function runMobileResponsiveContract(browser, baseUrl) {
             state.firstCard && state.firstCard.bottom <= viewport.height,
             `${label} 首屏应完整显示置顶首行`
           );
-          assert.equal(state.panelDisplay, 'none', `${label} 手机待办应默认折叠`);
         }
         if (viewport.width === 390) {
           assert.ok(
             state.firstCard && state.firstCard.top < 420,
             `${label} 置顶首项应位于首屏靠上位置：${state.firstCard?.top}`
           );
-        }
-        if (viewport.width >= 820) {
-          assert.notEqual(state.clockDisplay, 'none', `${label} 应保留时钟`);
-          assert.equal(state.panelDisplay, 'flex', `${label} 待办应展开为仪表盘`);
-          assert.equal(state.toggleDisplay, 'none', `${label} 不应显示移动端摘要按钮`);
-          assert.ok(state.panelHeight >= 300, `${label} 桌面待办面板高度应保持仪表盘`);
         }
       } finally {
         await context.close();
@@ -2252,7 +2259,8 @@ async function runMobileAccessibilityContract(browser, baseUrl) {
       await openPage(page, baseUrl, '/');
       await waitForBodyLoaded(page);
       const reduced = await page.evaluate(() => {
-        const chevron = document.querySelector('.todo-summary-chevron');
+        const card = document.querySelector('.site-card');
+        const bottomNavItem = document.querySelector('.bottom-nav-item');
         const searchBox = document.querySelector('.search-box');
         const parseSeconds = (value) =>
           String(value)
@@ -2265,8 +2273,9 @@ async function runMobileAccessibilityContract(browser, baseUrl) {
             })
             .reduce((max, value) => Math.max(max, value), 0);
         return {
-          chevronTransition: chevron
-            ? parseSeconds(getComputedStyle(chevron).transitionDuration)
+          cardTransition: card ? parseSeconds(getComputedStyle(card).transitionDuration) : -1,
+          bottomNavTransition: bottomNavItem
+            ? parseSeconds(getComputedStyle(bottomNavItem).transitionDuration)
             : -1,
           searchTransition: searchBox
             ? parseSeconds(getComputedStyle(searchBox).transitionDuration)
@@ -2274,15 +2283,17 @@ async function runMobileAccessibilityContract(browser, baseUrl) {
         };
       });
       assert.ok(
-        reduced.chevronTransition >= 0 && reduced.chevronTransition <= 0.001,
-        '减少动效时应关闭待办箭头过渡：' + JSON.stringify(reduced)
+        reduced.cardTransition >= 0 && reduced.cardTransition <= 0.001,
+        '减少动效时应关闭卡片过渡：' + JSON.stringify(reduced)
+      );
+      assert.ok(
+        reduced.bottomNavTransition >= 0 && reduced.bottomNavTransition <= 0.001,
+        '减少动效时应关闭底部 TAB 过渡：' + JSON.stringify(reduced)
       );
       assert.ok(
         reduced.searchTransition >= 0 && reduced.searchTransition <= 0.001,
         '减少动效时应关闭搜索框过渡：' + JSON.stringify(reduced)
       );
-      await page.click('#todo-summary-toggle');
-      assert.equal(await page.getAttribute('#todo-summary-toggle', 'aria-expanded'), 'true');
     } finally {
       await context.close();
     }

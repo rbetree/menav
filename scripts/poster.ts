@@ -10,7 +10,6 @@ import { createLogger, startTimer } from '../src/lib/logging/logger.ts';
 import { startServer } from './serve-dist.ts';
 import { ensureSupportedNodeVersion } from './lib/node-version.ts';
 import {
-  POSTER_DEMO_TODOS,
   POSTER_FIXED_TIME,
   POSTER_JPEG_QUALITY,
   POSTER_LOCALE,
@@ -44,7 +43,6 @@ type PosterPageChecks = {
   iconsFallback: number;
   clock: string;
   date: string;
-  todos: number;
   searchSubtitle: string;
   searchCards: number;
   activeElement: string;
@@ -285,7 +283,6 @@ function collectPageChecks(page: Page): Promise<PosterPageChecks> {
       iconsFallback: fallbackIcons.length,
       clock: document.getElementById('dashboard-clock')?.textContent || '',
       date: document.getElementById('dashboard-date')?.textContent || '',
-      todos: document.querySelectorAll('#todo-list .todo-item').length,
       searchSubtitle: document.querySelector('#search-results .subtitle')?.textContent || '',
       searchCards: document.querySelectorAll('#search-results .site-card').length,
       activeElement: document.activeElement?.id || document.activeElement?.tagName || '',
@@ -313,11 +310,10 @@ async function captureDesktop(options: {
   try {
     await installLocalRoutes(context, baseUrl, iconDir, externalRequests);
     await context.addInitScript(
-      (payload: { theme: string; todos: Array<{ text: string; done: boolean }> }) => {
+      (payload: { theme: string }) => {
         localStorage.setItem('theme', payload.theme);
-        localStorage.setItem('menav_todos_v1', JSON.stringify(payload.todos));
       },
-      { theme, todos: POSTER_DEMO_TODOS }
+      { theme }
     );
     const page = await context.newPage();
     watchPage(page, baseUrl, localErrors);
@@ -467,9 +463,6 @@ function assertCapture(capture: PosterCapture): void {
     if (label.startsWith('desktop')) {
       if (checks.clock !== POSTER_EXPECTED_CLOCK) {
         throw new Error(`${label} 固定时间未生效：${checks.clock}`);
-      }
-      if (checks.todos !== POSTER_DEMO_TODOS.length) {
-        throw new Error(`${label} 演示待办数量不符：${checks.todos}`);
       }
     } else {
       if (!checks.searchSubtitle.includes('找到') || checks.searchCards === 0) {

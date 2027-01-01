@@ -1,521 +1,74 @@
-/* Dashboard (Clock & Todo) */
-
-/* =========================================
-   Home Dashboard Styles
-   ========================================= */
-
-.dashboard-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  /* Mobile first: stack vertically */
-  gap: var(--spacing-xl);
-  margin-bottom: var(--spacing-xl);
-}
-
-@media (min-width: 992px) {
-  .dashboard-grid {
-    grid-template-columns: 5fr 7fr;
-    /* Desktop: 5/12 - 7/12 ratio like 1.html */
-    align-items: stretch;
-    /* Stretch to align bottoms */
-    gap: var(--spacing-lg);
-    /* Reduced gap */
-    margin-bottom: var(--spacing-lg);
-    /* Reduced margin */
-  }
-}
-
-/* --- Left Column: Welcome & Clock --- */
-.dashboard-intro {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  /* Match grid row height */
-  gap: var(--spacing-md);
-  /* Reduced gap */
-  justify-content: space-between;
-  /* Spread welcome and clock */
-}
+/* 首页标题区（时间并入标题区，无独立时间卡片） */
 
 .dashboard-welcome {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto 1.9rem auto;
+  padding: 1.4rem 0.25rem 1.2rem;
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.welcome-time {
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--text-muted);
+  line-height: 1;
 }
 
 .welcome-title {
-  font-size: 3.5rem;
+  font-size: 2rem;
   font-family: var(--font-heading, var(--font-body, sans-serif));
-  font-weight: 800;
-  /* Extra Bold */
+  font-weight: 700;
   font-style: normal;
-  /* Remove italic */
-  text-transform: uppercase;
-  /* Pop Style */
-  letter-spacing: -0.03em;
-  /* Tight spacing */
-  color: var(--text-color);
-  /* Use primary text color, accent reserved for highlights */
-  line-height: 0.95;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  color: var(--text-bright);
+  line-height: 1.2;
+  margin: 0.35rem 0 0.3rem;
+  padding-left: 0;
+  overflow-wrap: anywhere;
+}
+
+.welcome-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.55rem;
   margin: 0;
-  padding-left: var(--spacing-xl);
-  /* Shift right */
+  font-size: 0.9rem;
+  color: var(--text-muted);
 }
 
 .welcome-subtitle {
-  font-size: 0.9rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--accent-color);
-  /* Accent color for subtitle */
-  font-weight: 600;
-  margin-top: 1rem;
-  padding-left: var(--spacing-xl);
-}
-
-@media (min-width: 768px) {
-  .welcome-title {
-    font-size: 3.5rem;
-    padding-left: 2rem;
-    /* Reduced from 5rem */
-  }
-
-  .welcome-subtitle {
-    font-size: 1.125rem;
-    padding-left: 2rem;
-  }
-}
-
-/* Clock Card - Apple Style: Flat + Soft Shadow */
-.dashboard-clock-card {
-  position: relative;
-  background-color: var(--card-bg-gradient-1);
-  /* Solid color, no gradient needed for flat look */
-  border: 0.5px solid var(--border-color);
-  /* Very subtle border */
-  border-radius: var(--radius-xl);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  flex: 1;
-  box-shadow: 0 8px 24px var(--shadow-color);
-  /* Soft, diffused shadow */
-  transition:
-    transform var(--transition-normal),
-    box-shadow var(--transition-normal);
-  overflow: hidden;
-  padding: var(--spacing-xl);
-  /* More padding for spatial luxury */
-}
-
-html.light-theme .dashboard-clock-card {
-  box-shadow: 0 8px 32px var(--dashboard-light-card-shadow);
-  /* Lighter shadow for light mode */
-}
-
-.clock-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  z-index: 1;
-}
-
-.clock-meta {
-  display: flex;
-  flex-direction: column;
-}
-
-.clock-main {
-  align-self: flex-end;
-  /* Time at bottom right */
-  z-index: 1;
-}
-
-.clock-time {
-  font-size: 3.5rem;
-  /* Reduced from 4.5rem to prevent overflow */
-  font-weight: 700;
-  color: var(--text-bright);
-  line-height: 1;
-  font-family: var(--font-body);
-  letter-spacing: -0.02em;
-}
-
-.clock-greeting {
-  font-size: 0.85rem;
-  color: var(--accent-color);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  margin-bottom: 0.2rem;
-}
-
-.clock-week {
-  font-size: 0.75rem;
+  font-size: inherit;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--text-muted);
-  border: 1px solid var(--border-color);
-  padding: 2px 8px;
-  border-radius: 12px;
-}
-
-.clock-date {
-  font-size: 1.25rem;
-  /* Reduced from 1.5rem */
-  color: var(--text-muted);
-  font-family: var(--font-body);
-}
-
-/* --- Right Column: Stats / Todo --- */
-.dashboard-stats {
-  height: 100%;
-  min-height: 300px;
-}
-
-/* 移动端待办摘要按钮：桌面隐藏，保持原仪表盘布局 */
-.todo-summary-toggle {
-  display: none;
-}
-
-.dashboard-panel {
-  background-color: var(--card-bg-gradient-1);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-xl);
-  display: flex;
-  height: 310px;
-  /* Increased from 280px to align with clock card better */
-  overflow: hidden;
-  box-shadow: 4px 4px 0px 0px var(--dashboard-block-shadow-dark);
-  transition: box-shadow 0.2s ease;
-}
-
-html.light-theme .dashboard-panel {
-  box-shadow: 4px 4px 0px 0px var(--dashboard-block-shadow-light);
-}
-
-.panel-sidebar {
-  width: 4rem;
-  background-color: var(--sidebar-bg);
-  border-right: 4px solid var(--border-color);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  /* Icon at top, button at bottom */
-  align-items: center;
-  padding: var(--spacing-md) 0;
-}
-
-.panel-static-icon {
-  color: var(--text-muted);
-  font-size: 1.5rem;
-  padding: 0.5rem;
-}
-
-.panel-icon-btn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1.5rem;
-  cursor: pointer;
-  padding: 0.5rem;
-  border-radius: var(--radius-md);
-  transition: color 0.2s;
-}
-
-.panel-icon-btn:hover {
-  color: var(--accent-color);
-}
-
-.panel-content-wrapper {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  height: 100%;
-}
-
-.panel-content {
-  flex: 1;
-  padding: var(--spacing-lg);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-md);
-}
-
-/* Todo Items */
-.todo-item {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  padding: 4px 0;
-  /* Tighter spacing */
-  cursor: pointer;
-  transition: opacity 0.2s;
-  opacity: 1;
-  position: relative;
-}
-
-.todo-item:hover .todo-delete-btn,
-.todo-item:focus-within .todo-delete-btn {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-/* 复选框与文本放在 label 内，删除按钮保持独立，避免点击删除时误触完成状态 */
-.todo-label {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  flex: 1;
-  min-width: 0;
-  cursor: pointer;
-}
-
-/* 原生复选框：交给浏览器渲染，仅统一尺寸与强调色 */
-.todo-checkbox {
-  width: 1.25rem;
-  height: 1.25rem;
+  font-weight: 400;
   margin: 0;
-  flex-shrink: 0;
-  accent-color: var(--accent-color);
-  cursor: pointer;
+  padding-left: 0;
+  overflow-wrap: anywhere;
 }
 
-.todo-text {
-  font-size: 1.1rem;
-  color: var(--text-bright);
-  flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.todo-item.done .todo-text {
-  text-decoration: line-through;
-  /* 用弱化色而非透明度，保证已完成任务文字仍 ≥4.5:1 */
+.welcome-date {
   color: var(--text-muted);
 }
-
-/* Delete Button */
-.todo-delete-btn {
-  opacity: 0;
-  pointer-events: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  min-height: 24px;
-  flex-shrink: 0;
-  background: none;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--error-color);
-  padding: 0 0.5rem;
-  cursor: pointer;
-  transition:
-    opacity 0.2s,
-    background-color 0.2s;
-  font-size: 0.85rem;
-}
-
-.todo-delete-btn:hover {
-  background-color: var(--secondary-bg);
-}
-
-.todo-delete-btn:focus-visible {
-  outline: 2px solid var(--accent-color);
-  outline-offset: 2px;
-}
-
-/* 触屏等无悬停设备直接显示删除按钮，避免只能依赖 hover 才可操作 */
-@media (hover: none) {
-  .todo-delete-btn {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
-/* Todo Input Area */
-.todo-input-container {
-  padding-top: var(--spacing-sm);
-  border-top: 1px solid var(--border-color);
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: 100%;
-  /* Ensure full width */
-  margin-top: auto;
-  /* Push to bottom if flex child */
-}
-
-.todo-input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid var(--border-color);
-  color: var(--text-bright);
-  padding: 0.4rem 0;
-  font-size: 1rem;
-  font-family: var(--font-body);
-}
-
-.todo-input:focus {
-  outline: none;
-  border-bottom-color: var(--accent-color);
-}
-
-.todo-add-btn-small {
-  background: none;
-  border: none;
-  color: var(--accent-color);
-  cursor: pointer;
-  font-size: 1.2rem;
-}
-
-/* Light Mode Overrides for Specific Dashboard Colors if needed */
 
 @media (max-width: 768px) {
-  /* 移动端压缩首页顶部，让置顶分类尽早出现在首屏 */
-  .dashboard-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--spacing-sm);
-    margin-bottom: var(--spacing-md);
+  .dashboard-welcome {
+    margin-bottom: 1.5rem;
+    padding: 1rem 0.1rem 1rem;
   }
 
-  .dashboard-intro,
-  .dashboard-stats {
-    min-width: 0;
-  }
-
-  /* 紧凑时钟：单行展示问候、日期与时间 */
-  .dashboard-clock-card {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-sm);
-    padding: 0.5rem 0.75rem;
-    border-radius: var(--radius-md);
-    box-shadow: none;
-    flex: 0 0 auto;
-  }
-
-  .clock-header {
-    align-items: center;
-    gap: var(--spacing-sm);
-    flex: 1;
-    min-width: 0;
-  }
-
-  .clock-meta {
-    flex-direction: row;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    min-width: 0;
-  }
-
-  .clock-greeting {
-    margin-bottom: 0;
-    font-size: 0.75rem;
-  }
-
-  .clock-date {
-    font-size: 0.85rem;
-  }
-
-  .clock-week {
-    display: none;
-  }
-
-  .clock-main {
-    align-self: center;
-    flex: 0 0 auto;
-  }
-
-  .clock-time {
-    font-size: 1.25rem;
-  }
-
-  .dashboard-stats {
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-sm);
-  }
-
-  .todo-summary-toggle {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    width: 100%;
-    min-height: 44px;
-    padding: 0.55rem 0.85rem;
-    background-color: var(--card-bg-gradient-1);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-lg);
-    color: var(--text-color);
-    font: inherit;
-    font-size: 0.9rem;
-    text-align: left;
-    cursor: pointer;
-    box-shadow: 2px 2px 0 0 var(--dashboard-block-shadow-dark);
-  }
-
-  html.light-theme .todo-summary-toggle {
-    box-shadow: 2px 2px 0 0 var(--dashboard-block-shadow-light);
-  }
-
-  .todo-summary-icon,
-  .todo-summary-chevron {
-    display: inline-flex;
-    color: var(--text-muted);
-  }
-
-  .todo-summary-text {
-    flex: 1;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .todo-summary-chevron {
-    transition: transform var(--transition-fast);
-  }
-
-  .todo-summary-toggle[aria-expanded='true'] .todo-summary-chevron {
-    transform: rotate(180deg);
-  }
-
-  .dashboard-stats.todo-collapsed .dashboard-panel {
-    display: none;
-  }
-
-  .dashboard-panel {
-    height: 240px;
-  }
-
-  /* 调整移动端首页欢迎语布局 */
-  .dashboard-intro {
-    height: auto;
-    gap: var(--spacing-sm);
-    margin-bottom: 0;
-  }
-
-  /* 适当减小欢迎语字号 */
   .welcome-title {
-    font-size: 1.5rem;
-    line-height: 1.1;
-    padding-left: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .welcome-subtitle {
-    padding-left: 0;
-    margin-top: 0.25rem;
-    font-size: 0.75rem;
-    letter-spacing: 0.08em;
-    overflow-wrap: anywhere;
+    font-size: 1.65rem;
   }
 }

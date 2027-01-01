@@ -10,39 +10,78 @@
   width: 100%;
 }
 
-/* 网站卡片样式 */
+/* 网站卡片：直接复用用户原型 final-v13 的最终有效样式 */
 .site-card {
+  --mn-card-bg: #2e2d2a;
+  --mn-card-border: rgba(245, 244, 237, 0.07);
+  --mn-card-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.2), 0 14px 34px -22px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(245, 244, 237, 0.055), inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+  --mn-card-shadow-hover:
+    0 3px 6px rgba(0, 0, 0, 0.22), 0 24px 44px -20px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(245, 244, 237, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+  --mn-text-bright: #f5f4ed;
+  --mn-text-muted: #a8a49a;
+  --mn-accent-rgb: 118, 148, 201;
+  --mn-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  position: relative;
+  overflow: hidden;
+  background: var(--mn-card-bg);
   background: linear-gradient(
-    145deg,
-    var(--site-card-bg-gradient-1),
-    var(--site-card-bg-gradient-2)
+    168deg,
+    color-mix(in srgb, var(--mn-card-bg) 100%, #fff 3.5%),
+    var(--mn-card-bg) 58%,
+    color-mix(in srgb, var(--mn-card-bg) 100%, #000 3%)
   );
-  border-radius: var(--radius-lg);
-  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--mn-card-border);
+  border-radius: 20px;
+  padding: 18px 20px;
   text-decoration: none;
   color: inherit;
   transition:
-    background var(--transition-normal),
-    transform var(--transition-normal),
-    box-shadow var(--transition-normal),
-    border-color var(--transition-normal);
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s,
+    box-shadow 0.22s;
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 10px;
   text-align: left;
   backface-visibility: hidden;
   max-width: 100%;
-  position: relative;
-  box-shadow: 0 4px 16px var(--shadow-color);
-  border: 1px solid var(--border-color);
+  box-shadow: var(--mn-card-shadow);
   z-index: 2;
-  overflow: hidden;
+}
+
+html.theme-preload .site-card,
+html.light-theme .site-card {
+  --mn-card-bg: #ffffff;
+  --mn-card-border: rgba(61, 57, 41, 0.11);
+  --mn-card-shadow:
+    0 1px 2px rgba(61, 57, 41, 0.06), 0 16px 36px -24px rgba(61, 57, 41, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(61, 57, 41, 0.05);
+  --mn-card-shadow-hover:
+    0 3px 7px rgba(61, 57, 41, 0.08), 0 26px 46px -22px rgba(61, 57, 41, 0.38),
+    inset 0 1px 0 #ffffff, inset 0 -1px 0 rgba(61, 57, 41, 0.05);
+  --mn-text-bright: #141413;
+  --mn-text-muted: #73706a;
+  --mn-accent-rgb: 66, 86, 130;
 }
 
 .site-card:hover {
-  transform: translateY(-3px);
-  background: var(--site-card-hover-bg);
-  border-color: var(--border-color);
+  transform: translateY(-2px);
+  border-color: var(--mn-card-border);
+  box-shadow: var(--mn-card-shadow-hover);
+}
+
+.site-card:active {
+  transform: translateY(0) scale(0.992);
+}
+
+.site-card:focus-visible {
+  outline: 2px solid rgba(var(--mn-accent-rgb), 0.65);
+  outline-offset: 3px;
+  z-index: 10;
 }
 
 /* 网站卡片变体：projects 大卡片 */
@@ -67,45 +106,19 @@
 
 .site-card-icon {
   flex-shrink: 0;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: var(--radius-md);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-color);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    transform 0.3s ease,
-    background-color 0.3s ease;
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+  position: relative;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  box-shadow: none;
+  transition: transform 0.22s var(--mn-ease-out);
 }
 
-.site-card .site-icon {
-  font-size: 1.4rem;
-  color: var(--accent-color);
-  transition: color 0.3s ease;
-}
-
-.site-card:hover .site-card-icon {
-  transform: scale(1.06);
-}
-
-.site-card:hover .site-icon {
-  color: var(--accent-hover);
-}
-
-/* 网站卡片 favicon 图片样式，与图标尺寸保持一致 */
-.site-card .favicon-icon {
-  display: inline-block;
-  width: 1.8rem;
-  height: 1.8rem;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-  transition:
-    transform 0.3s ease,
-    box-shadow 0.3s ease;
-}
-
+.site-card .site-icon,
 .site-card .icon-placeholder,
 .site-card .icon-fallback {
   display: inline-block;
@@ -120,7 +133,31 @@
   transition:
     transform 0.3s ease,
     box-shadow 0.3s ease;
-  color: var(--accent-color);
+  color: var(--mn-text-muted);
+}
+
+.site-card:hover .site-card-icon {
+  transform: scale(1.06) rotate(-1.5deg);
+  box-shadow: none;
+}
+
+.site-card:hover .site-icon,
+.site-card:hover .icon-placeholder,
+.site-card:hover .icon-fallback {
+  color: var(--mn-text-muted);
+}
+
+/* 网站卡片 favicon 图片样式，与图标尺寸保持一致 */
+.site-card .favicon-icon {
+  display: inline-block;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 6px;
+  object-fit: cover;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22));
+  transition:
+    transform 0.3s ease,
+    box-shadow 0.3s ease;
 }
 
 /* 确保图标容器在加载过程中保持固定尺寸 */
@@ -176,41 +213,57 @@
   opacity: 1;
 }
 
-.site-card:hover .icon-placeholder,
-.site-card:hover .icon-fallback {
-  color: var(--accent-hover);
-}
-
 .site-card-content {
-  flex: 1;
+  display: block;
+  flex: 1 1 0%;
   min-width: 0;
+  width: auto;
   overflow: hidden;
 }
 
+.site-card-content h3,
 .site-card h3 {
-  font-size: 1rem;
-  margin-bottom: 0.25rem;
-  color: var(--text-bright);
-  font-weight: 500;
-  letter-spacing: 0.3px;
-  transition: color 0.3s ease;
+  font-size: 0.97rem;
+  font-weight: 600;
+  color: var(--mn-text-bright);
+  margin: 0 0 0.18rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.35;
+  letter-spacing: 0.005em;
   max-width: 100%;
+  transition: color 0.3s;
 }
 
+.site-card-content p,
 .site-card p {
-  font-size: 0.9rem;
-  color: var(--nav-item-color);
+  font-size: 0.83rem;
+  color: var(--mn-text-muted);
+  line-height: 1.5;
+  letter-spacing: 0.008em;
   margin: 0;
-  line-height: 1.4;
-  transition: color 0.3s ease;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  display: block;
   width: 100%;
   position: relative;
+  opacity: 0.72;
+  transition: color 0.3s;
+}
+
+@media (max-width: 768px) {
+  .site-card:active {
+    transform: scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-card,
+  .site-card-icon {
+    transition: none;
+  }
 }
 
 /* Tooltip styles */

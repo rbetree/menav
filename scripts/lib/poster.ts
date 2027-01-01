@@ -48,13 +48,6 @@ const POSTER_VIEWPORTS = {
   sheet: { width: 1920, height: 1080, deviceScaleFactor: 1.5 },
 } as const;
 
-const POSTER_DEMO_TODOS = [
-  { text: '收集新的设计灵感', done: false },
-  { text: '读一读今天的 RSS', done: false },
-  { text: '整理浏览器书签', done: true },
-  { text: '发布我的导航站', done: true },
-];
-
 // 置顶分类固定 10 项；示例配置增删站点后需要同步调整复拍脚本
 const POSTER_PINNED_SITE_COUNT = 10;
 const POSTER_DEMO_NOTION: PosterSite = {
@@ -259,7 +252,6 @@ function readImageSize(filePath: string): PosterImageSize {
 
 export {
   POSTER_DEMO_NOTION,
-  POSTER_DEMO_TODOS,
   POSTER_FIXED_TIME,
   POSTER_JPEG_QUALITY,
   POSTER_LOCALE,

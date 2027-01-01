@@ -122,6 +122,9 @@ module.exports = function initRouting(
     // 获取可能在 HTML 生成后才存在的 DOM 元素
     const navItems = qsa(SELECTORS.navItem);
     const navItemWrappers = qsa(SELECTORS.navItemWrapper);
+    const bottomNavItems = qsa(SELECTORS.bottomNavItem);
+    const bottomNav = qs(SELECTORS.bottomNav);
+    const bottomNavIndicator = qs(SELECTORS.bottomNavIndicator);
     const submenuItems = qsa(SELECTORS.submenuItem);
     state.pages = qsa(SELECTORS.page);
 
@@ -327,9 +330,27 @@ module.exports = function initRouting(
       }
     };
 
+    // 底部悬浮 TAB 的选中指示块：按当前项位置滑动，桌面隐藏时不计算
+    const syncBottomNavIndicator = (activeBottomNavItem?: HTMLElement | null): void => {
+      if (!bottomNav || !bottomNavIndicator) return;
+      const item =
+        activeBottomNavItem ||
+        bottomNavItems.find((nav) => nav.classList.contains('active')) ||
+        null;
+      if (!item) return;
+      const navRect = bottomNav.getBoundingClientRect();
+      const itemRect = item.getBoundingClientRect();
+      if (navRect.width === 0 || itemRect.width === 0) return;
+      const x = itemRect.left - navRect.left;
+      bottomNav.style.setProperty('--bottom-nav-indicator-x', `${x}px`);
+      bottomNav.style.setProperty('--bottom-nav-indicator-width', `${itemRect.width}px`);
+      bottomNavIndicator.classList.add('is-ready');
+    };
+
     const setActiveNavByPageId = (pageId: unknown): void => {
       const id = normalizeText(pageId);
       let activeItem: HTMLElement | null = null;
+      let activeBottomNavItem: HTMLElement | null = null;
 
       navItems.forEach((nav: HTMLElement) => {
         const isActive = nav.getAttribute('data-page') === id;
@@ -341,6 +362,19 @@ module.exports = function initRouting(
           nav.removeAttribute('aria-current');
         }
       });
+
+      bottomNavItems.forEach((nav: HTMLElement) => {
+        const isActive = nav.getAttribute('data-page') === id;
+        nav.classList.toggle('active', isActive);
+        if (isActive) {
+          nav.setAttribute('aria-current', 'page');
+          activeBottomNavItem = nav;
+        } else {
+          nav.removeAttribute('aria-current');
+        }
+      });
+
+      syncBottomNavIndicator(activeBottomNavItem);
 
       // 同步子菜单展开状态：只展开当前激活项
       navItemWrappers.forEach((wrapper: HTMLElement) => {
@@ -529,6 +563,38 @@ module.exports = function initRouting(
         }
       });
     });
+
+    // 底部悬浮导航点击效果（复用同一套页面切换与 URL 同步）
+    bottomNavItems.forEach((item: HTMLElement) => {
+      item.addEventListener('click', (e: MouseEvent) => {
+        e.preventDefault();
+        const pageId = normalizeText(item.getAttribute('data-page'));
+        if (!pageId) return;
+
+        const prevPageId = state.currentPageId;
+        setActiveNavByPageId(pageId);
+        showPage(pageId);
+
+        if (normalizeText(prevPageId) !== normalizeText(pageId)) {
+          setUrlState({ pageId, hash: '' }, { replace: false });
+        }
+
+        if (ui.isMobile() && state.isSidebarOpen) {
+          ui.closeAllPanels();
+        }
+      });
+    });
+
+    window.addEventListener(
+      'resize',
+      () => {
+        requestAnimationFrame(() => syncBottomNavIndicator());
+      },
+      { passive: true }
+    );
+    if (document.fonts && document.fonts.ready) {
+      void document.fonts.ready.then(() => syncBottomNavIndicator());
+    }
 
     // 子菜单项点击效果
     submenuItems.forEach((item: HTMLElement) => {

@@ -32,14 +32,14 @@ Astro 现代化迁移已完成；以下是重构后的核心边界：
 - `src/lib/site-model`：单一站点模型层。`buildSiteModel()` 只消费已解析配置与外部数据，不直接读 Markdown、缓存或文件系统。
 - `src/lib/bookmarks`：书签导入的 parser、icons、serializer、writer、导入规则与差异计算、本地预览存储与服务；`src/bookmark-processor.ts` 只负责 CLI 编排。
 - `src/local-import-preview`：本地可视化书签导入页面（HTML/CSS/浏览器脚本与解析 Worker），由 `scripts/bookmark-import-preview.ts` 启动的本地服务打包并提供，不进入静态站点构建产物。
-- `src/runtime`：浏览器端运行时，负责搜索、主题、侧边栏、路由、Todo、tooltip 和运行时配置读取。
+- `src/runtime`：浏览器端运行时，负责搜索、主题、侧边栏、底部导航、路由、tooltip 和运行时配置读取。
 - `src/bookmark-processor.ts`：浏览器书签导入 CLI，负责选择 HTML 文件、调用书签模块、写入书签页并补充导航。
 - `src/lib/config/init.ts`：用户配置初始化，供 `npm run init-config` 和书签导入复用。
 
 ### 单页、运行时、管理台与扩展的边界
 
 - **单页（公开站）**：`src/pages/index.astro` 与 `src/components` 只消费 `buildSiteModel()` 的输出。首屏渲染活动页与搜索结果页，其余导航页放在 `<template data-page-template="<id>">`，运行时按 `?page=<id>` 克隆切换；页面结构变化来自站点模型，组件内不维护第二份页面状态。
-- **运行时（`src/runtime`）**：浏览器端负责搜索、主题、侧边栏、路由、Todo、tooltip 与运行时配置读取，只读静态索引和配置，不写 D1，也不承担后台职责。
+- **运行时（`src/runtime`）**：浏览器端负责搜索、主题、侧边栏、底部导航、路由、tooltip 与运行时配置读取，只读静态索引和配置，不写 D1，也不承担后台职责。
 - **管理台（`admin/`）**：随 Worker 的 `ASSETS` 绑定部署的原生 JS，无构建步骤，CSP 只允许同源脚本。`core.js` 持有单一状态对象、ETag 与 `/api/*` 封装；`publish.js` 负责发布与状态轮询，`history.js` 负责历史快照与回滚，`backup.js` 负责备份、种子与书签导入，`settings.js` 负责站点设置表单，`app.js` 保留页面树编辑、CRUD 表单、事件委托与主题/搜索。各模块通过 `window.MenavAdmin` 共享状态与 API，不复制状态，也不改变 Worker API 与 D1 契约。
 - **扩展（MarksVault）**：浏览器扩展只把书签 HTML 推送到仓库 `bookmarks/`，由 CLI 或工作流导入；不承担页面运行时编辑或管理后台职责。后台书签导入走 `POST /api/bookmarks`。
 - **发布边界**：D1 保存主数据与历史快照，Pages 通过 `/build/snapshot` 领取冻结快照构建；只有部署成功且 `menav-build.json` 的发布标识与版本一致才推进已发布版本，管理台展示的是服务端核对后的状态。
@@ -126,7 +126,7 @@ npm run poster            # 生成对照图到 poster-out/
 npm run poster -- --write # 核对后写入 docs/images/
 ```
 
-脚本在系统临时目录创建示例站隔离副本，只复制仓库文件并用目录链接复用 `node_modules`。演示差异（常用页置顶 10 项、Menav 规范为 MeNav、补 Notion、固定待办与时间、手机搜索「设计」）只写入副本，不改仓库配置。截图只访问本地静态站：站点图标请求由 `assets/poster/logos/` 的本地 SVG 响应，字体使用内置文楷；没有本地图标的站点按页面设计回退到 Font Awesome。
+脚本在系统临时目录创建示例站隔离副本，只复制仓库文件并用目录链接复用 `node_modules`。演示差异（常用页置顶 10 项、Menav 规范为 MeNav、补 Notion、固定时间、手机搜索「设计」）只写入副本，不改仓库配置。截图只访问本地静态站：站点图标请求由 `assets/poster/logos/` 的本地 SVG 响应，字体使用内置文楷；没有本地图标的站点按页面设计回退到 Font Awesome。
 
 输出目录 `poster-out/`（已忽略）包含：
 
@@ -196,7 +196,7 @@ assets/
     ├── _cards-repo.css    # 仓库卡片
     ├── _modal.css         # 模态框、表单
     ├── _content.css       # Markdown 内容页
-    ├── _dashboard.css     # 仪表盘（时钟/Todo）
+    ├── _dashboard.css     # 首页标题区（时间并入标题区）
     ├── _category.css      # 分类层级、折叠和嵌套网格
     ├── _github-heatmap.css # GitHub 热力图
     ├── _responsive.css    # 全局响应式规则
@@ -211,20 +211,21 @@ assets/
 | `themes.css`          | 默认深色主题、Notion 风格浅色主题、主题色阶覆盖                                                    |
 | `base.css`            | 基础层聚合入口，导入 `_base.css` 与 `_animations.css`                                              |
 | `layout.css`          | 布局层聚合入口，导入 `_layout.css`                                                                 |
-| `components.css`      | 组件层聚合入口，导入侧边栏、搜索、卡片、表单、内容、仪表盘样式                                     |
+| `components.css`      | 组件层聚合入口，导入侧边栏、底部导航、搜索、卡片、表单、内容、标题区样式                           |
 | `utilities.css`       | 工具/兜底层聚合入口，导入 `_category.css`、`_github-heatmap.css`、`_responsive.css` 和 `_main.css` |
 | `_variables.css`      | 旧变量入口兼容层，新代码不要继续扩展该文件                                                         |
 | `_base.css`           | 全局重置、滚动条、遮罩层、主题切换按钮                                                             |
 | `_animations.css`     | 所有 `@keyframes` 定义                                                                             |
 | `_layout.css`         | 页面容器、欢迎区域、模板布局                                                                       |
 | `_sidebar.css`        | 侧边栏、导航项、折叠状态、子菜单                                                                   |
+| `_bottom-nav.css`     | 手机底部悬浮导航（复用当前导航项）                                                                 |
 | `_search.css`         | 搜索框、引擎下拉、快捷键提示                                                                       |
 | `_cards.css`          | 站点卡片、网格布局、tooltip、编辑按钮                                                              |
 | `_cards-article.css`  | 文章列表卡片布局、摘要和元信息                                                                     |
 | `_cards-repo.css`     | 项目仓库卡片布局、统计信息和语言标记                                                               |
 | `_modal.css`          | 模态框、表单控件、按钮样式                                                                         |
 | `_content.css`        | Markdown 渲染（标题、代码块、表格等）                                                              |
-| `_dashboard.css`      | 仪表盘网格、时钟卡片、Todo 列表                                                                    |
+| `_dashboard.css`      | 首页标题区与并入的时间/日期                                                                        |
 | `_category.css`       | 分类层级、折叠状态和嵌套站点网格                                                                   |
 | `_github-heatmap.css` | projects 页 GitHub 热力图和第三方日历覆盖                                                          |
 | `_responsive.css`     | 全局移动端、窄屏和桌面宽度响应式规则                                                               |
