@@ -126,7 +126,7 @@ npm run poster            # 生成对照图到 poster-out/
 npm run poster -- --write # 核对后写入 docs/images/
 ```
 
-脚本在系统临时目录创建示例站隔离副本，只复制仓库文件并用目录链接复用 `node_modules`。演示差异（常用页置顶 10 项、Menav 规范为 MeNav、补 Notion、固定时间、手机搜索「设计」）只写入副本，不改仓库配置。截图只访问本地静态站：站点图标请求由 `assets/poster/logos/` 的本地 SVG 响应，字体使用内置文楷；没有本地图标的站点按页面设计回退到 Font Awesome。
+脚本在系统临时目录创建示例站隔离副本，只复制仓库文件并用目录链接复用 `node_modules`。演示差异（常用页置顶 10 项、Menav 规范为 MeNav、补 Notion、固定时间、手机搜索「设计」）只写入副本，不改仓库配置。截图只访问本地静态站：站点图标由 `assets/poster/logos/` 的本地资源响应（GitHub 与 OpenAI 使用真实运行时 favicon 服务返回的 32×32 PNG 原字节 `github-favicon.png`、`openai-favicon.png`，其余为本地 SVG），字体使用内置文楷；没有本地图标的站点按页面设计回退到 Font Awesome。`--serve-demo` 可只构建并启动隔离示例站供外部浏览器采集，`--sheets-from <目录>` 可从已有截图生成合成页 HTML。
 
 输出目录 `poster-out/`（已忽略）包含：
 

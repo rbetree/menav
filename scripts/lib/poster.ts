@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
 
+import { collectSitesRecursively } from '../../src/lib/site-data/sites.ts';
+
 type PosterSite = {
   name?: string;
   url?: string;
@@ -73,13 +75,14 @@ const POSTER_LOGO_SPRITE: readonly PosterLogoSprite[] = [
   { kind: 'icon', id: 'git-icon', width: 47, height: 47 },
 ];
 
-// 示例站 favicon 请求由本地 SVG 响应，按站点域名映射到 assets/poster/logos 下的图标
+// 示例站 favicon 请求由本地图标响应，按站点域名映射到 assets/poster/logos 下的图标
+// GitHub 与 OpenAI 使用真实运行时 favicon 服务返回的 32×32 PNG 原字节
 const SITE_ICON_BY_HOST: Record<string, string> = {
   'linux.do': 'linux-tux',
   'google.com': 'google-icon',
-  'github.com': 'github-icon',
+  'github.com': 'github-favicon',
   'stackoverflow.com': 'stackoverflow-icon',
-  'chat.openai.com': 'openai-icon',
+  'chat.openai.com': 'openai-favicon',
   'youtube.com': 'youtube-icon',
   'twitter.com': 'twitter',
   'reddit.com': 'reddit-icon',
@@ -90,6 +93,8 @@ const SITE_ICON_BY_HOST: Record<string, string> = {
   'sketch.com': 'sketch',
   'ant.design': 'ant-design',
 };
+
+const POSTER_SITE_ICON_EXTENSIONS = ['.png', '.svg'] as const;
 
 function resolvePosterIconDir(repoRoot: string): string {
   return path.join(repoRoot, POSTER_LOGOS_DIR);
@@ -104,6 +109,14 @@ function resolveSiteIconId(siteUrl: string): string | null {
   }
   const normalized = host.startsWith('www.') ? host.slice(4) : host;
   return SITE_ICON_BY_HOST[normalized] || null;
+}
+
+function resolvePosterSiteIconFile(iconId: string, iconDir: string): string {
+  for (const extension of POSTER_SITE_ICON_EXTENSIONS) {
+    const fileName = `${iconId}${extension}`;
+    if (fs.existsSync(path.join(iconDir, fileName))) return fileName;
+  }
+  throw new Error(`缺少海报站点图标：${iconId}`);
 }
 
 function renderPosterLogoSvg(iconId: string, night: boolean, iconDir: string): string {
@@ -208,6 +221,35 @@ function applyPosterDemoConfig(commonYaml: string): string {
   return yaml.dump(doc, { lineWidth: -1, noRefs: true });
 }
 
+function applyPosterSiteIconMapping(pageYaml: string, iconDir: string): string {
+  const docs = yaml.loadAll(pageYaml);
+  docs.forEach((rawDoc) => {
+    if (!rawDoc || typeof rawDoc !== 'object') return;
+    const doc = rawDoc as { sites?: unknown[]; categories?: unknown[] };
+    const sites: PosterSite[] = [];
+    if (Array.isArray(doc.sites)) {
+      doc.sites.forEach((site) => {
+        if (site && typeof site === 'object') sites.push(site as PosterSite);
+      });
+    }
+    if (Array.isArray(doc.categories)) {
+      doc.categories.forEach((category) => collectSitesRecursively(category, sites));
+    }
+    sites.forEach((site) => {
+      if (site.faviconUrl || site.forceIconMode === 'manual') return;
+      const url = String(site.url || '').trim();
+      if (!/^https?:\/\//i.test(url)) return;
+      const iconId = resolveSiteIconId(url);
+      if (iconId) {
+        site.faviconUrl = `assets/poster/logos/${resolvePosterSiteIconFile(iconId, iconDir)}`;
+      } else {
+        site.forceIconMode = 'manual';
+      }
+    });
+  });
+  return docs.map((doc) => yaml.dump(doc, { lineWidth: -1, noRefs: true })).join('');
+}
+
 function readImageSize(filePath: string): PosterImageSize {
   const buffer = fs.readFileSync(filePath);
   if (
@@ -262,10 +304,12 @@ export {
   POSTER_VIEWPORTS,
   SITE_ICON_BY_HOST,
   applyPosterDemoConfig,
+  applyPosterSiteIconMapping,
   buildPosterSheetHtml,
   readImageSize,
   renderPosterLogoSvg,
   resolvePosterIconDir,
+  resolvePosterSiteIconFile,
   resolveSiteIconId,
 };
 export type { PosterImageSize, PosterLogoSprite, PosterSheetOptions };

@@ -16,9 +16,11 @@ import {
   POSTER_TIMEZONE,
   POSTER_VIEWPORTS,
   applyPosterDemoConfig,
+  applyPosterSiteIconMapping,
   buildPosterSheetHtml,
   readImageSize,
   resolvePosterIconDir,
+  resolvePosterSiteIconFile,
   resolveSiteIconId,
 } from './lib/poster.ts';
 
@@ -28,6 +30,8 @@ type PosterOptions = {
   outDir: string;
   write: boolean;
   keepTemp: boolean;
+  serveDemo: boolean;
+  sheetsFrom: string;
   help: boolean;
 };
 
@@ -91,20 +95,26 @@ function printUsage(): void {
 默认输出到 poster-out/，不会改动仓库；加 --write 才写入 docs/images/。
 
 选项：
-  --out <目录>  输出目录（默认 poster-out）
-  --write       把 menav-dark.jpg 与 menav-light.jpg 写入 docs/images/
-  --keep-temp   保留隔离构建副本便于排查
-  --help        显示本说明`);
+  --out <目录>       输出目录（默认 poster-out）
+  --write            把 menav-dark.jpg 与 menav-light.jpg 写入 docs/images/
+  --keep-temp        保留隔离构建副本便于排查
+  --serve-demo       构建隔离示例站并启动本地服务，供外部浏览器采集
+  --sheets-from <目录> 从已有截图生成明暗合成页 HTML，不启动浏览器
+  --help             显示本说明`);
 }
 
 function parseArgs(argv: string[]): PosterOptions {
   const args = argv.slice();
   const outIndex = args.indexOf('--out');
   const outValue = outIndex >= 0 ? args[outIndex + 1] : '';
+  const sheetsIndex = args.indexOf('--sheets-from');
+  const sheetsValue = sheetsIndex >= 0 ? args[sheetsIndex + 1] : '';
   return {
     outDir: outValue ? String(outValue) : 'poster-out',
     write: args.includes('--write'),
     keepTemp: args.includes('--keep-temp'),
+    serveDemo: args.includes('--serve-demo'),
+    sheetsFrom: sheetsValue ? String(sheetsValue) : '',
     help: args.includes('--help') || args.includes('-h'),
   };
 }
@@ -122,8 +132,20 @@ function createDemoWorkspace(repoRoot: string): DemoWorkspace {
   });
 
   const commonPath = path.join(rootDir, 'config', '_default', 'pages', 'common.yml');
+  const iconDir = resolvePosterIconDir(repoRoot);
   const demoYaml = applyPosterDemoConfig(fs.readFileSync(commonPath, 'utf8'));
-  fs.writeFileSync(commonPath, demoYaml, 'utf8');
+  fs.writeFileSync(commonPath, applyPosterSiteIconMapping(demoYaml, iconDir), 'utf8');
+  const pagesDir = path.join(rootDir, 'config', '_default', 'pages');
+  fs.readdirSync(pagesDir).forEach((fileName) => {
+    if (!fileName.endsWith('.yml')) return;
+    const pagePath = path.join(pagesDir, fileName);
+    if (pagePath === commonPath) return;
+    fs.writeFileSync(
+      pagePath,
+      applyPosterSiteIconMapping(fs.readFileSync(pagePath, 'utf8'), iconDir),
+      'utf8'
+    );
+  });
 
   fs.symlinkSync(
     path.join(repoRoot, 'node_modules'),
@@ -191,11 +213,12 @@ async function installLocalRoutes(
     if (parsed.hostname === 't3.gstatic.cn' || parsed.hostname === 't3.gstatic.com') {
       const iconId = resolveSiteIconId(parsed.searchParams.get('url') || '');
       if (iconId) {
-        const svg = fs.readFileSync(path.join(iconDir, `${iconId}.svg`), 'utf8');
+        const fileName = resolvePosterSiteIconFile(iconId, iconDir);
+        const icon = fs.readFileSync(path.join(iconDir, fileName));
         await route.fulfill({
           status: 200,
-          contentType: 'image/svg+xml; charset=utf-8',
-          body: svg,
+          contentType: fileName.endsWith('.png') ? 'image/png' : 'image/svg+xml; charset=utf-8',
+          body: icon,
         });
         return;
       }
@@ -578,6 +601,52 @@ function collectImageInfo(
   return info;
 }
 
+// 外部浏览器采集时冻结首页时钟；仅写入隔离副本，不改仓库源码
+function injectFixedTimeScript(distDir: string): void {
+  const indexPath = path.join(distDir, 'index.html');
+  const html = fs.readFileSync(indexPath, 'utf8');
+  const script = `<script>(function(){var fixed=new Date('${POSTER_FIXED_TIME}').getTime();var RealDate=Date;function FixedDate(){var args=Array.prototype.slice.call(arguments);if(args.length===0)return new RealDate(fixed);return new (Function.prototype.bind.apply(RealDate,[null].concat(args)))();}FixedDate.prototype=RealDate.prototype;FixedDate.now=function(){return fixed;};FixedDate.parse=RealDate.parse;FixedDate.UTC=RealDate.UTC;window.Date=FixedDate;})();</script>`;
+  if (!html.includes('</head>')) throw new Error('隔离示例 dist/index.html 缺少 </head>');
+  fs.writeFileSync(indexPath, html.replace('</head>', `${script}</head>`), 'utf8');
+}
+
+function writePosterSheets(screensDir: string, iconDir: string, outDir: string): string[] {
+  const screens = path.resolve(screensDir);
+  ['desktop-light.png', 'desktop-dark.png', 'mobile-light.png', 'mobile-dark.png'].forEach(
+    (file) => {
+      const filePath = path.join(screens, file);
+      if (!fs.existsSync(filePath)) throw new Error(`缺少海报截图：${filePath}`);
+    }
+  );
+  const sheetsDir = path.join(outDir, 'sheets');
+  fs.mkdirSync(sheetsDir, { recursive: true });
+  const sheets = [
+    {
+      night: true,
+      name: 'menav-dark',
+      desktopPng: path.join(screens, 'desktop-dark.png'),
+      mobilePng: path.join(screens, 'mobile-light.png'),
+    },
+    {
+      night: false,
+      name: 'menav-light',
+      desktopPng: path.join(screens, 'desktop-light.png'),
+      mobilePng: path.join(screens, 'mobile-dark.png'),
+    },
+  ];
+  return sheets.map((sheet) => {
+    const html = buildPosterSheetHtml({
+      night: sheet.night,
+      desktopPng: pngDataUrl(sheet.desktopPng),
+      mobilePng: pngDataUrl(sheet.mobilePng),
+      iconDir,
+    });
+    const htmlPath = path.join(sheetsDir, `${sheet.name}.html`);
+    fs.writeFileSync(htmlPath, html, 'utf8');
+    return htmlPath;
+  });
+}
+
 async function main() {
   const elapsedMs = startTimer();
   const options = parseArgs(process.argv.slice(2));
@@ -598,12 +667,20 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true });
   const iconDir = resolvePosterIconDir(repoRoot);
 
+  if (options.sheetsFrom) {
+    const htmlFiles = writePosterSheets(options.sheetsFrom, iconDir, outDir);
+    htmlFiles.forEach((file) => log.info('合成页', { file }));
+    log.ok('完成', { ms: elapsedMs(), out: path.relative(repoRoot, outDir) || outDir });
+    return;
+  }
+
   log.info('准备隔离示例构建');
   const demo = createDemoWorkspace(repoRoot);
   let server: import('node:http').Server | null = null;
   let browser: Browser | null = null;
   try {
     buildDemoWorkspace(demo);
+    if (options.serveDemo) injectFixedTimeScript(demo.distDir);
     const started = await startServer({
       rootDir: demo.distDir,
       host: '127.0.0.1',
@@ -612,6 +689,16 @@ async function main() {
     });
     server = started.server;
     const baseUrl = `http://127.0.0.1:${started.port}`;
+    if (options.serveDemo) {
+      log.info('演示站已启动', { url: baseUrl, demoDir: demo.rootDir });
+      console.log(`POSTER_DEMO_URL=${baseUrl}`);
+      console.log(`POSTER_DEMO_DIR=${demo.rootDir}`);
+      await new Promise<void>((resolve) => {
+        process.once('SIGINT', resolve);
+        process.once('SIGTERM', resolve);
+      });
+      return;
+    }
 
     browser = await chromium.launch({
       headless: true,
