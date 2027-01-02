@@ -51,7 +51,7 @@ function startBenchServer(rootDir: string): Promise<{ server: http.Server; baseU
     }
     let target = path.resolve(normalizedRoot, `.${rawPath}`);
     const relative = path.relative(normalizedRoot, target);
-    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+    if (relative.startsWith('..' + path.sep) || relative === '..') {
       response.statusCode = 403;
       response.end();
       return;
