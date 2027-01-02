@@ -38,8 +38,33 @@ const MIME_TYPES: Record<string, string> = {
 };
 const COMPRESSIBLE_EXTENSIONS = new Set(['.html', '.js', '.css', '.json', '.svg']);
 
+type BenchAsset = { body: Buffer; extension: string };
+
+function loadBenchAssets(rootDir: string): Map<string, BenchAsset> {
+  const assets = new Map<string, BenchAsset>();
+  const walk = (dir: string, urlPrefix: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      const urlPath = `${urlPrefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        walk(fullPath, urlPath);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const asset = {
+        body: fs.readFileSync(fullPath),
+        extension: path.extname(entry.name).toLowerCase(),
+      };
+      assets.set(urlPath, asset);
+      if (entry.name === 'index.html') assets.set(`${urlPrefix}/`, asset);
+    }
+  };
+  walk(path.resolve(rootDir), '');
+  return assets;
+}
+
 function startBenchServer(rootDir: string): Promise<{ server: http.Server; baseUrl: string }> {
-  const normalizedRoot = path.resolve(rootDir);
+  const assets = loadBenchAssets(rootDir);
   const server = http.createServer((request, response) => {
     let rawPath: string;
     try {
@@ -49,28 +74,17 @@ function startBenchServer(rootDir: string): Promise<{ server: http.Server; baseU
       response.end('Bad Request');
       return;
     }
-    let target = path.resolve(normalizedRoot, `.${rawPath}`);
-    const relative = path.relative(normalizedRoot, target);
-    if (relative.startsWith('..' + path.sep) || relative === '..') {
-      response.statusCode = 403;
-      response.end();
-      return;
-    }
-    if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
-      target = path.join(target, 'index.html');
-    }
-    if (!fs.existsSync(target)) {
+    const asset = assets.get(rawPath) ?? assets.get(`${rawPath.replace(/\/+$/, '')}/`);
+    if (!asset) {
       response.statusCode = 404;
       response.end('Not Found');
       return;
     }
-    const extension = path.extname(target).toLowerCase();
-    const body = fs.readFileSync(target);
     const compress =
-      COMPRESSIBLE_EXTENSIONS.has(extension) &&
+      COMPRESSIBLE_EXTENSIONS.has(asset.extension) &&
       String(request.headers['accept-encoding'] || '').includes('gzip');
-    const payload = compress ? zlib.gzipSync(body, { level: 6 }) : body;
-    response.setHeader('Content-Type', MIME_TYPES[extension] || 'application/octet-stream');
+    const payload = compress ? zlib.gzipSync(asset.body, { level: 6 }) : asset.body;
+    response.setHeader('Content-Type', MIME_TYPES[asset.extension] || 'application/octet-stream');
     response.setHeader('Content-Length', String(payload.length));
     if (compress) response.setHeader('Content-Encoding', 'gzip');
     response.end(payload);
