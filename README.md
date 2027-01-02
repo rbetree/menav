@@ -33,6 +33,8 @@ npm run dev:offline
 
 打开终端给出的地址（默认 `http://localhost:5173`）即可预览。首次安装依赖需要网络；`dev:offline` 只是跳过 RSS 与 GitHub 的外部同步，需要刷新这些数据时运行 `npm run sync`。
 
+上面的克隆地址指向上游仓库，只用于本地试用；部署自己的站点前请先 Fork 并克隆自己的仓库，见[安装与部署指南](docs/install.md#21-github-pages推荐)。
+
 ## 换成你的收藏
 
 1. 按 `Ctrl+C` 停止预览，运行 `npm run init-config -- --template minimal`（新站推荐，仅常用与书签）或 `npm run init-config`（完整示例）初始化 `config/user/`。已有 `config/user/` 会保留，不会覆盖。
