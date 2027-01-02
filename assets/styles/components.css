@@ -1,5 +1,6 @@
 /* Component Layer */
 @import './_sidebar.css';
+@import './_bottom-nav.css';
 @import './_search.css';
 @import './_cards.css';
 @import './_cards-repo.css';

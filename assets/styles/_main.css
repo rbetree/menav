@@ -32,6 +32,27 @@
 }
 
 /* 搜索结果区域 */
+.search-retry-btn {
+  margin-top: 0.75rem;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--surface-frosted);
+  color: var(--text-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.search-retry-btn:hover {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
+
+.search-retry-btn:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
 .search-section {
   width: 100%;
   max-width: var(--page-max-width);

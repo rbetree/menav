@@ -10,9 +10,11 @@ const log = createLogger('sync');
 type SyncSourceReport = {
   name: string;
   url?: string;
-  status: 'success' | 'failed' | 'skipped';
+  result: 'success' | 'failed' | 'skipped';
   error?: string;
   fallback?: boolean;
+  lastSuccessAt?: string | null;
+  lastAttemptAt?: string;
 };
 
 type SyncReport = {
@@ -70,9 +72,9 @@ function parseSyncReportFile(reportPath: string): SyncReport[] {
 
 function summarizeSyncReports(reports: SyncReport[]): SyncSummary {
   const sources = reports.flatMap((report) => report.sources);
-  const success = sources.filter((source) => source.status === 'success').length;
-  const failed = sources.filter((source) => source.status === 'failed').length;
-  const skipped = sources.filter((source) => source.status === 'skipped').length;
+  const success = sources.filter((source) => source.result === 'success').length;
+  const failed = sources.filter((source) => source.result === 'failed').length;
+  const skipped = sources.filter((source) => source.result === 'skipped').length;
   const total = sources.length;
 
   return {
@@ -94,9 +96,11 @@ function printSyncSummary(reports: SyncReport[], summary: SyncSummary): void {
         url: source.url,
         error: source.error,
         fallback: source.fallback,
+        lastSuccessAt: source.lastSuccessAt,
+        lastAttemptAt: source.lastAttemptAt,
       };
-      if (source.status === 'success') log.ok('来源成功', meta);
-      else if (source.status === 'skipped') log.warn('来源跳过', meta);
+      if (source.result === 'success') log.ok('来源成功', meta);
+      else if (source.result === 'skipped') log.warn('来源跳过', meta);
       else log.warn('来源失败', meta);
     }
   }
@@ -111,7 +115,7 @@ function printSyncSummary(reports: SyncReport[], summary: SyncSummary): void {
 
   if (summary.allFailed) {
     log.error(
-      '全部同步来源失败：本次未更新任何缓存，已保留上一次成功数据；部署将继续，但站点数据可能过期',
+      '全部同步来源失败：本次未更新任何来源数据，已保留上一次成功数据；部署将继续，但站点数据可能过期',
       { sources: summary.total, failed: summary.failed, skipped: summary.skipped }
     );
   }

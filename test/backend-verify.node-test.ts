@@ -190,3 +190,38 @@ console.log(JSON.stringify([{ results: rows, success: true }]));
   });
   assert.equal(result.exitCode, 0, messages(result));
 });
+
+test('backend:verify 失败时保留上次有效发布并输出恢复步骤', async () => {
+  const root = tempRepo();
+  const result = await runVerify({
+    repoRoot: root,
+    configName: 'wrangler.jsonc',
+    env: { CLOUDFLARE_API_TOKEN: 'token', CLOUDFLARE_ACCOUNT_ID: 'account-id' },
+    fetchImpl: async (url) => {
+      if (String(url).includes('/pages/projects/')) {
+        return Response.json({
+          success: true,
+          result: {
+            canonical_deployment: { id: 'deploy-old', url: 'https://old.menav.pages.dev' },
+          },
+        });
+      }
+      return Response.json({ publicationId: 'job-old', revision: 1 });
+    },
+    logger: silentLogger,
+    d1Query: async (sql) =>
+      sql.includes('content_state')
+        ? [{ revision: 3, published_revision: 3 }]
+        : [{ job_id: 'job-new', revision: 3, status: 'published', deployment_id: 'deploy-new' }],
+  });
+  assert.equal(result.exitCode, 1);
+  const text = messages(result);
+  assert.match(text, /恢复步骤/);
+  assert.match(text, /保留当前 Pages 生产部署不动/);
+  assert.match(text, /Time Travel/);
+  assert.match(text, /强制重建/);
+  assert.equal(
+    text.includes('error:Pages 产物 revision=1 与 D1 published_revision=3 不一致'),
+    true
+  );
+});

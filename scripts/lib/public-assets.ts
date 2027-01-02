@@ -177,6 +177,113 @@ function prepareFontAwesomeAssets(log: PublicAssetsLogger): void {
   void log;
 }
 
+const WENKAI_FONT_CSS_URL = 'assets/fonts/wenkai/style.css';
+const WENKAI_FONT_PACKAGE = 'lxgw-wenkai-webfont';
+const WENKAI_FONT_VARIANT_CSS = ['lxgwwenkai-regular.css', 'lxgwwenkai-bold.css'];
+const WENKAI_FONT_LICENSE_FILES = ['OFL.txt', 'LICENSE'];
+
+type WenkaiFontAssetOptions = {
+  cwd?: string;
+  publicDir?: string;
+  packageRoot?: string;
+};
+
+function isBuiltinWenkaiCssUrl(raw: unknown): boolean {
+  const value = String(raw || '').trim();
+  if (!value || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)) return false;
+  const normalized = path.posix.normalize(value.replace(/\\/g, '/').replace(/^\.\//, ''));
+  return normalized === WENKAI_FONT_CSS_URL;
+}
+
+function collectCssUrls(css: string): string[] {
+  const urls: string[] = [];
+  const pattern = /url\(\s*['"]?([^'")]+)['"]?\s*\)/g;
+  let match = pattern.exec(css);
+  while (match) {
+    urls.push(match[1].trim());
+    match = pattern.exec(css);
+  }
+  return urls;
+}
+
+function prepareWenkaiFontAssets(
+  config: ConfigLike,
+  log: PublicAssetsLogger,
+  options: WenkaiFontAssetOptions = {}
+): void {
+  const fonts =
+    config.fonts && typeof config.fonts === 'object'
+      ? (config.fonts as Record<string, unknown>)
+      : {};
+  const source = String(fonts.source || '')
+    .trim()
+    .toLowerCase();
+  if (source !== 'css') return;
+  if (!isBuiltinWenkaiCssUrl(fonts.cssUrl || fonts.href)) return;
+
+  const cwd = path.resolve(options.cwd || process.cwd());
+  const packageRoot = path.resolve(
+    options.packageRoot || path.join(cwd, 'node_modules', WENKAI_FONT_PACKAGE)
+  );
+  if (!fs.existsSync(packageRoot)) {
+    throw new Error(
+      `未找到 ${WENKAI_FONT_PACKAGE}@1.7.0，请先运行 npm ci 安装依赖（内置霞鹜文楷字体资源缺失）`
+    );
+  }
+
+  const referencedFiles = new Set<string>();
+  const cssParts: string[] = [];
+
+  for (const cssFile of WENKAI_FONT_VARIANT_CSS) {
+    const cssPath = path.join(packageRoot, cssFile);
+    if (!fs.existsSync(cssPath)) {
+      throw new Error(
+        `霞鹜文楷字体 CSS 缺失：${cssFile}（请确认已安装 ${WENKAI_FONT_PACKAGE}@1.7.0）`
+      );
+    }
+    const css = fs.readFileSync(cssPath, 'utf8');
+    if (!css.includes('font-display: swap') || !css.includes('unicode-range:')) {
+      throw new Error(`霞鹜文楷字体 CSS 缺少 font-display 或 unicode-range：${cssFile}`);
+    }
+    const urls = collectCssUrls(css);
+    if (urls.length === 0) {
+      throw new Error(`霞鹜文楷字体 CSS 未引用任何字体文件：${cssFile}`);
+    }
+    for (const url of urls) {
+      // 只接受包内 ./files/ 相对地址，避免生成产物引用到包外或缺失文件。
+      const relative = url.startsWith('./files/') ? path.posix.normalize(url.slice(2)) : '';
+      if (!relative.startsWith('files/') || relative.includes('..')) {
+        throw new Error(`霞鹜文楷字体 CSS 包含不受支持的地址：${url}（${cssFile}）`);
+      }
+      if (!fs.existsSync(path.join(packageRoot, relative))) {
+        throw new Error(`霞鹜文楷字体资源缺失：${relative}（${cssFile} 引用）`);
+      }
+      referencedFiles.add(relative);
+    }
+    cssParts.push(css.trim());
+  }
+
+  for (const licenseFile of WENKAI_FONT_LICENSE_FILES) {
+    if (!fs.existsSync(path.join(packageRoot, licenseFile))) {
+      throw new Error(`霞鹜文楷字体许可文件缺失：${licenseFile}`);
+    }
+  }
+
+  const publicDir = path.resolve(options.publicDir || path.join(cwd, 'public'));
+  const destinationCss = path.join(publicDir, WENKAI_FONT_CSS_URL);
+  const destinationDir = path.dirname(destinationCss);
+  referencedFiles.forEach((relative) => {
+    copyFile(path.join(packageRoot, relative), path.join(destinationDir, relative));
+  });
+  // 合并 400/700 两份 CSS，避免浏览器串行解析 @import；字重与 unicode-range 原样保留。
+  const header = `/* ${WENKAI_FONT_PACKAGE}@1.7.0：LXGW WenKai 400/700，OFL-1.1，见同目录 OFL.txt 与 LICENSE */`;
+  fs.writeFileSync(destinationCss, [header, ...cssParts].join('\n') + '\n', 'utf8');
+  WENKAI_FONT_LICENSE_FILES.forEach((licenseFile) => {
+    copyFile(path.join(packageRoot, licenseFile), path.join(destinationDir, licenseFile));
+  });
+  void log;
+}
+
 function preparePinyinMatchScript(log: PublicAssetsLogger, verbose = false): void {
   const { pinyinMatchScript } = require('../../assets/pinyin-match.ts') as {
     pinyinMatchScript: string;
@@ -295,5 +402,6 @@ export {
   prepareFontAwesomeAssets,
   prepareIconAssets,
   preparePinyinMatchScript,
+  prepareWenkaiFontAssets,
 };
-export type { ConfigLike, PublicAssetsLogger };
+export type { ConfigLike, PublicAssetsLogger, WenkaiFontAssetOptions };

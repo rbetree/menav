@@ -10,6 +10,8 @@ export type RuntimeElementList<T extends Element = HTMLElement> = T[];
 
 export type RuntimeSearchIndexItem = SearchIndexItem;
 
+export type RuntimeSearchIndexStatus = 'idle' | 'loading' | 'ready' | 'failed' | 'cached';
+
 export type RuntimeState = {
   homePageId: string;
   currentPageId: string;
@@ -21,9 +23,8 @@ export type RuntimeState = {
   currentSearchEngine: string;
   isSearchActive: boolean;
   searchIndex: {
-    initialized: boolean;
-    loading?: boolean;
-    source?: 'build';
+    status: RuntimeSearchIndexStatus;
+    source?: 'build' | 'cache';
     error?: string;
     items: RuntimeSearchIndexItem[];
   };
@@ -92,6 +93,7 @@ export type MenavConfig = {
   data?: MenavConfigData;
   icons?: MenavIconConfig;
   version?: unknown;
+  searchIndexUrl?: unknown;
 };
 
 export type RuntimeUiApi = {

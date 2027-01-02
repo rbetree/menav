@@ -1,0 +1,36 @@
+# 最小个人模板（新站推荐）：仅包含「常用」与「书签」两页。
+# 不包含作者个人信息、社交链接、外部聚合（RSS/GitHub）与外部图标请求。
+# 用法：npm run init-config -- --template minimal
+# 初始化后请修改 config/user/，不要直接修改本模板。
+
+title: 我的导航
+description: 我的个人导航站
+favicon: menav.svg
+logo_text: 我的导航
+
+# 字体：沿用仓库内置霞鹜文楷，站点自身提供字体文件，不请求外部字体
+fonts:
+  source: css
+  cssUrl: ./assets/fonts/wenkai/style.css
+  family: LXGW WenKai, system-ui, sans-serif
+  weight: normal
+  preload: false
+
+# 图标：manual 只使用随站点自带的 Font Awesome 图标，不请求第三方 favicon 服务
+icons:
+  mode: manual
+
+theme:
+  mode: dark
+
+profile:
+  title: Hello,
+  subtitle: 欢迎使用我的导航站
+
+navigation:
+  - name: 常用
+    icon: fas fa-star
+    id: common
+  - name: 书签
+    icon: fas fa-bookmark
+    id: bookmarks

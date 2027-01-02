@@ -38,6 +38,8 @@ const {
 } = Astro.props;
 
 const site = config.site || {};
+const visibleNavigation = navigationData.filter((item) => !item.hidden);
+const activePageId = pages.find((entry) => entry.isActive)?.id || '';
 const adminUrl = site.admin_url ? getSafeUrl(site.admin_url, renderContext?.allowedSchemes) : '';
 const themeMode = site.theme?.mode || 'dark';
 // 本地资源统一 ./<配置相对路径>，与构建复制的 public 路径保持一致；外链不拼前缀。
@@ -194,6 +196,30 @@ const fontAwesomePreload = `<link rel="preload" href="${fontAwesomeCssUrl}" as="
           })
         }
       </main>
+
+      {
+        visibleNavigation.length > 0 && (
+          <nav class="bottom-nav" aria-label="页面导航">
+            <span class="bottom-nav-indicator" aria-hidden="true" />
+            {visibleNavigation.map((item) => {
+              const isActive = item.id === activePageId;
+              return (
+                <a
+                  href={`?page=${item.id}`}
+                  class:list={['bottom-nav-item', isActive && 'active']}
+                  data-page={item.id}
+                  data-type="bottom-nav-item"
+                  aria-current={isActive ? 'page' : undefined}
+                  aria-label={item.name}
+                >
+                  <i class={item.icon} aria-hidden="true" />
+                  <span>{item.name}</span>
+                </a>
+              );
+            })}
+          </nav>
+        )
+      }
 
       {
         adminUrl && adminUrl !== '#' && (

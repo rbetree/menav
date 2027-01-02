@@ -21,7 +21,10 @@
     "generate": "node -r ./scripts/register-ts.cjs ./scripts/generate.ts",
     "dev": "node -r ./scripts/register-ts.cjs ./scripts/dev.ts",
     "dev:offline": "node -r ./scripts/register-ts.cjs ./scripts/dev-offline.ts",
+    "setup": "node ./scripts/setup.cjs",
+    "verify": "node ./scripts/verify.cjs",
     "init-config": "node -r ./scripts/register-ts.cjs ./scripts/init-config.ts",
+    "config:doctor": "node -r ./scripts/register-ts.cjs ./scripts/config-doctor.ts",
     "clean": "node -r ./scripts/register-ts.cjs ./scripts/clean.ts",
     "build:lib": "node -r ./scripts/register-ts.cjs ./scripts/build-lib.ts",
     "build": "node -r ./scripts/register-ts.cjs ./scripts/build.ts",
@@ -29,7 +32,9 @@
     "sync": "node -r ./scripts/register-ts.cjs ./scripts/sync.ts",
     "sync-articles": "node -r ./scripts/register-ts.cjs ./scripts/sync-articles.ts",
     "sync-projects": "node -r ./scripts/register-ts.cjs ./scripts/sync-projects.ts",
+    "sync:rehearsal": "node -r ./scripts/register-ts.cjs ./scripts/sync-rehearsal.ts",
     "import-bookmarks": "node -r ./scripts/register-ts.cjs src/bookmark-processor.ts",
+    "import-preview": "node -r ./scripts/register-ts.cjs ./scripts/bookmark-import-preview.ts",
     "test": "node -r ./scripts/register-ts.cjs ./scripts/test.ts",
     "lint": "node -r ./scripts/register-ts.cjs ./scripts/lint.ts",
     "format": "node -r ./scripts/register-ts.cjs ./scripts/format.ts --write",
@@ -41,6 +46,8 @@
     "prepare": "husky",
     "dev:astro": "node -r ./scripts/register-ts.cjs ./scripts/dev-astro.ts",
     "test:browser": "node -r ./scripts/register-ts.cjs ./scripts/test-browser.ts",
+    "poster": "node -r ./scripts/register-ts.cjs ./scripts/poster.ts",
+    "bench:search": "node -r ./scripts/register-ts.cjs ./scripts/measure-search-performance.ts",
     "backend:dev": "npm --prefix workers run dev",
     "backend:dev:local": "npm --prefix workers run dev:local",
     "backend:setup": "node -r ./scripts/register-ts.cjs ./scripts/backend-setup.ts",
@@ -67,7 +74,8 @@
   "license": "AGPL-3.0-only",
   "dependencies": {
     "@fortawesome/fontawesome-free": "6.7.2",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
+    "lxgw-wenkai-webfont": "1.7.0",
     "markdown-it": "^14.3.3",
     "rss-parser": "^3.13.0",
     "zod": "^4.6.7"
@@ -100,5 +108,15 @@
     "**/*.{ts,mjs,cjs,html,jsonc}": "node ./node_modules/prettier/bin/prettier.cjs --write --ignore-unknown",
     "**/*.{astro,yml,yaml,md,css}": "node ./node_modules/prettier/bin/prettier.cjs --write --ignore-unknown",
     "**/!(package-lock).json": "node ./node_modules/prettier/bin/prettier.cjs --write --ignore-unknown"
+  },
+  "prettier": {
+    "printWidth": 100,
+    "singleQuote": true,
+    "trailingComma": "es5",
+    "tabWidth": 2,
+    "useTabs": false,
+    "plugins": [
+      "prettier-plugin-astro"
+    ]
   }
 }

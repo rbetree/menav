@@ -1,12 +1,25 @@
 ---
 import { prepareHeatmapHtml } from '../lib/github/contributions.ts';
 import { buildHeatmapPalette } from '../lib/github/heatmap-colors.ts';
+import { formatSourceDate } from '../lib/cache/source-status.ts';
 
 const { heatmap = {} } = Astro.props;
 const username = typeof heatmap.username === 'string' ? heatmap.username.trim() : '';
 
 const prepared = prepareHeatmapHtml(heatmap.html);
 const visualHtml = prepared.html;
+const staleSources = Array.isArray(heatmap.staleSources) ? heatmap.staleSources : [];
+const failedSources = Array.isArray(heatmap.failedSources) ? heatmap.failedSources : [];
+const staleNoticeSources =
+  staleSources.length > 0
+    ? staleSources
+    : visualHtml && failedSources.length > 0
+      ? failedSources
+      : [];
+const staleDate = staleNoticeSources.length
+  ? formatSourceDate(staleNoticeSources[0].lastSuccessAt)
+  : '';
+const failedNoticeSources = visualHtml ? [] : failedSources;
 
 const configuredProfileUrl =
   typeof heatmap.profileUrl === 'string' ? heatmap.profileUrl.trim() : '';
@@ -65,6 +78,14 @@ const paletteCss = [
 
   <div class="category-content">
     <p class="visually-hidden">{summaryText}</p>
+    {
+      staleNoticeSources.length > 0 && (
+        <p class="sync-stale-notice" role="status">
+          贡献热力图暂时无法更新，显示上次成功的数据{staleDate ? `（${staleDate}）` : ''}。
+        </p>
+      )
+    }
+    {failedNoticeSources.length > 0 && <p class="empty-content">贡献热力图暂时无法获取。</p>}
     <div class="gh-heatmap-wrapper">
       {
         visualHtml ? (

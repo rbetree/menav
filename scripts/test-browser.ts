@@ -16,23 +16,26 @@ function main() {
   }
 
   const registerScript = path.join(__dirname, 'register-ts.cjs');
-  const result = spawnSync(
-    process.execPath,
-    ['-r', registerScript, path.join(repoRoot, 'test', 'browser', 'contract.ts')],
-    {
-      cwd: repoRoot,
-      stdio: 'inherit',
-    }
-  );
+  const scripts = ['contract.ts', 'local-import.ts'];
+  for (const scriptName of scripts) {
+    const result = spawnSync(
+      process.execPath,
+      ['-r', registerScript, path.join(repoRoot, 'test', 'browser', scriptName)],
+      {
+        cwd: repoRoot,
+        stdio: 'inherit',
+      }
+    );
 
-  const exitCode = Number.isFinite(result.status) ? Number(result.status) : 1;
-  if (exitCode !== 0) {
-    log.error('失败', { ms: elapsedMs(), exit: exitCode });
-    process.exitCode = exitCode;
-    return;
+    const exitCode = Number.isFinite(result.status) ? Number(result.status) : 1;
+    if (exitCode !== 0) {
+      log.error('失败', { ms: elapsedMs(), script: scriptName, exit: exitCode });
+      process.exitCode = exitCode;
+      return;
+    }
   }
 
-  log.ok('完成', { ms: elapsedMs() });
+  log.ok('完成', { ms: elapsedMs(), scripts });
 }
 
 if (require.main === module) {

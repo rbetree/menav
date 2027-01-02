@@ -9,6 +9,7 @@ import type {
   SiteModelMeta,
 } from '../../types/model';
 import type { SiteItem } from '../../types/site';
+import { DEFAULT_SEARCH_INDEX_URL } from '../../shared/search-index.ts';
 import { applyRepoMetaToCategories } from '../cache/projects.ts';
 import { getSubmenuForNavItem, resolveTemplateNameForPage } from '../config/page-template.ts';
 import { makeJsonSafeForHtmlScript } from '../config/runtime-config.ts';
@@ -98,13 +99,30 @@ function applyPageKindData(
 ): void {
   if (templateName === 'projects') {
     data.siteCardStyle = 'repo';
-    data.projectsMeta = buildProjectsMeta(config) || undefined;
+    data.projectsMeta = buildProjectsMeta(config) || {};
     const projectExternal = externalData.projects?.[pageId];
-    if (data.projectsMeta?.heatmap && projectExternal?.heatmap) {
-      data.projectsMeta.heatmap.html = projectExternal.heatmap.html;
-      data.projectsMeta.heatmap.generatedAt = projectExternal.heatmap.meta?.generatedAt;
-      data.projectsMeta.heatmap.sourceUrl = projectExternal.heatmap.meta?.sourceUrl;
+    const heatmap = data.projectsMeta.heatmap;
+    if (heatmap) {
+      heatmap.staleSources = [];
+      heatmap.failedSources = [];
+      if (projectExternal?.heatmap) {
+        heatmap.html = projectExternal.heatmap.html;
+        heatmap.generatedAt = projectExternal.heatmap.meta?.generatedAt;
+        heatmap.sourceUrl = projectExternal.heatmap.meta?.sourceUrl;
+        if (Array.isArray(projectExternal.heatmap.meta?.staleSources)) {
+          heatmap.staleSources = projectExternal.heatmap.meta.staleSources;
+        }
+        if (Array.isArray(projectExternal.heatmap.meta?.failedSources)) {
+          heatmap.failedSources = projectExternal.heatmap.meta.failedSources;
+        }
+      }
     }
+    data.projectsMeta.repoStaleSources = projectExternal?.repoStaleSources ?? [];
+    data.projectsMeta.repoFailedSources = projectExternal?.repoFailedSources ?? [];
+    data.projectsMeta.repoMetaMissing = Boolean(
+      projectExternal?.hasRepoSource &&
+      (!projectExternal?.repoMetaMap || projectExternal.repoMetaMap.size === 0)
+    );
     if (Array.isArray(data.categories) && projectExternal?.repoMetaMap) {
       applyRepoMetaToCategories(data.categories, projectExternal.repoMetaMap);
     }
@@ -241,6 +259,7 @@ function buildRuntimeConfig(
     version: meta.version,
     timestamp: meta.generatedAt.toISOString(),
     icons: config.icons,
+    searchIndexUrl: DEFAULT_SEARCH_INDEX_URL,
     data: {
       homePageId: config.homePageId || null,
       pageRegistry,

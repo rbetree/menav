@@ -15,7 +15,7 @@ function entry(script: string, statuses: string[], cacheWritten: boolean) {
     cacheWritten,
     sources: statuses.map((status, index) => ({
       name: `${script}-${index}`,
-      status,
+      result: status,
     })),
   };
 }

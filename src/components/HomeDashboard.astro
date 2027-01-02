@@ -2,84 +2,20 @@
 const { page = {} } = Astro.props;
 ---
 
-<div class="dashboard-grid">
-  <div class="dashboard-intro">
-    <div class="dashboard-welcome">
-      <h1 class="welcome-title">{page.title}</h1>
-      <p class="welcome-subtitle">{page.subtitle}</p>
-    </div>
-
-    <div class="dashboard-clock-card">
-      <div class="clock-header">
-        <div class="clock-meta">
-          <div class="clock-greeting" id="dashboard-greeting">你好</div>
-          <div class="clock-date" id="dashboard-date">1月1日 周一</div>
-        </div>
-        <div class="clock-week" id="dashboard-week">第 1 周</div>
-      </div>
-
-      <div class="clock-main">
-        <div class="clock-time" id="dashboard-clock">00:00</div>
-      </div>
-    </div>
-  </div>
-
-  <div class="dashboard-stats">
-    <div class="dashboard-panel">
-      <div class="panel-sidebar">
-        <div class="panel-static-icon">
-          <span class="fas fa-bars"></span>
-        </div>
-        <button
-          class="panel-icon-btn add-btn"
-          aria-label="添加任务"
-          title="添加任务"
-          onclick="window.menavTodoApp.toggleInput()"
-        >
-          <span class="fas fa-plus"></span>
-        </button>
-      </div>
-
-      <div class="panel-content-wrapper">
-        <div class="panel-content custom-scrollbar" id="todo-list"></div>
-
-        <div
-          class="todo-input-container"
-          id="todo-input-container"
-          style="display: none; padding: var(--spacing-md);"
-        >
-          <label class="visually-hidden" for="todo-input-field">新任务</label>
-          <input type="text" class="todo-input" id="todo-input-field" placeholder="新任务..." />
-          <button class="todo-add-btn-small" type="button" aria-label="添加任务" title="添加任务">
-            <span class="fas fa-arrow-right"></span>
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
+<section class="dashboard-welcome" aria-label="页眉">
+  <div class="welcome-time" id="dashboard-clock">00:00</div>
+  <h1 class="welcome-title">{page.title}</h1>
+  <p class="welcome-meta">
+    <span class="welcome-subtitle">{page.subtitle}</span>
+    <span class="welcome-date" id="dashboard-date">1月1日 周一</span>
+  </p>
+</section>
 
 <script is:inline>
   (function () {
-    function getWeekNumber(d) {
-      d = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-      d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
-      var yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-      return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
-    }
-
-    function getGreeting(hour) {
-      if (hour < 5) return '凌晨好';
-      if (hour < 12) return '早上好';
-      if (hour < 18) return '下午好';
-      return '晚上好';
-    }
-
     function updateDashboardClock() {
       var clockEl = document.getElementById('dashboard-clock');
       var dateEl = document.getElementById('dashboard-date');
-      var greetingEl = document.getElementById('dashboard-greeting');
-      var weekEl = document.getElementById('dashboard-week');
       if (!clockEl || !dateEl) return;
 
       var now = new Date();
@@ -93,177 +29,9 @@ const { page = {} } = Astro.props;
         month: 'short',
         day: 'numeric',
       });
-      if (greetingEl) greetingEl.textContent = getGreeting(now.getHours());
-      if (weekEl) weekEl.textContent = '第 ' + getWeekNumber(now) + ' 周';
     }
 
     setInterval(updateDashboardClock, 1000);
     updateDashboardClock();
-
-    var TODO_STORAGE_KEY = 'menav_todos_v1';
-
-    window.menavTodoApp = {
-      todos: [],
-      isIgnoreBlur: false,
-
-      init: function () {
-        this.load();
-        this.bindInputEvents();
-        this.render();
-      },
-
-      bindInputEvents: function () {
-        var field = document.getElementById('todo-input-field');
-        var button = document.querySelector('.todo-add-btn-small');
-        if (field) {
-          field.addEventListener('keydown', this.handleInputKey.bind(this));
-          field.addEventListener('blur', this.handleBlur.bind(this));
-        }
-        if (button) {
-          button.addEventListener('mousedown', this.preventBlur.bind(this));
-          button.addEventListener('click', this.addFromInput.bind(this));
-        }
-      },
-
-      load: function () {
-        try {
-          var raw = localStorage.getItem(TODO_STORAGE_KEY);
-          this.todos = raw
-            ? JSON.parse(raw)
-            : [
-                { text: '喝水', done: false },
-                { text: '探索 MeNav', done: true },
-              ];
-        } catch (e) {
-          this.todos = [];
-        }
-      },
-
-      save: function () {
-        try {
-          localStorage.setItem(TODO_STORAGE_KEY, JSON.stringify(this.todos));
-        } catch (e) {}
-      },
-
-      toggleInput: function () {
-        var container = document.getElementById('todo-input-container');
-        var field = document.getElementById('todo-input-field');
-        if (!container || !field) return;
-        if (container.style.display === 'none') {
-          container.style.display = 'flex';
-          field.focus();
-        } else {
-          container.style.display = 'none';
-        }
-      },
-
-      handleBlur: function () {
-        var self = this;
-        setTimeout(function () {
-          if (self.isIgnoreBlur) {
-            self.isIgnoreBlur = false;
-            return;
-          }
-          var container = document.getElementById('todo-input-container');
-          if (container) container.style.display = 'none';
-        }, 200);
-      },
-
-      preventBlur: function () {
-        this.isIgnoreBlur = true;
-      },
-
-      addFromInput: function () {
-        var input = document.getElementById('todo-input-field');
-        if (input && input.value.trim()) {
-          this.todos.push({ text: input.value.trim(), done: false });
-          input.value = '';
-          this.save();
-          this.render();
-          var list = document.getElementById('todo-list');
-          if (list) list.scrollTop = list.scrollHeight;
-          input.focus();
-        }
-      },
-
-      handleInputKey: function (e) {
-        if (e.key === 'Enter') this.addFromInput();
-      },
-
-      toggle: function (index) {
-        this.todos[index].done = !this.todos[index].done;
-        this.save();
-        this.render();
-        this.focusTodo(index, '.todo-checkbox');
-      },
-
-      remove: function (index, e) {
-        if (e) e.stopPropagation();
-        this.todos.splice(index, 1);
-        this.save();
-        this.render();
-        this.focusTodo(index, '.todo-delete-btn');
-      },
-
-      // 重渲染会替换节点，恢复焦点避免键盘操作后跳回页面开头
-      focusTodo: function (index, selector) {
-        var list = document.getElementById('todo-list');
-        if (!list) return;
-        var controls = list.querySelectorAll(selector);
-        if (controls.length === 0) {
-          var addButton = document.querySelector('.add-btn');
-          if (addButton) addButton.focus();
-          return;
-        }
-        controls[Math.min(index, controls.length - 1)].focus();
-      },
-
-      render: function () {
-        var container = document.getElementById('todo-list');
-        if (!container) return;
-        if (this.todos.length === 0) {
-          container.innerHTML = '<div class="empty-todo-hint">暂无任务。</div>';
-          return;
-        }
-        container.innerHTML = this.todos
-          .map(
-            function (todo, index) {
-              var text = this.escapeHtml(todo.text);
-              return (
-                '<div class="todo-item ' +
-                (todo.done ? 'done' : '') +
-                '">' +
-                '<label class="todo-label">' +
-                '<input type="checkbox" class="todo-checkbox"' +
-                (todo.done ? ' checked' : '') +
-                ' onchange="window.menavTodoApp.toggle(' +
-                index +
-                ')" />' +
-                '<span class="todo-text" title="' +
-                text +
-                '">' +
-                text +
-                '</span>' +
-                '</label>' +
-                '<button type="button" class="todo-delete-btn" aria-label="删除任务" onclick="window.menavTodoApp.remove(' +
-                index +
-                ', event)">' +
-                '<span class="fas fa-trash-alt" aria-hidden="true"></span>' +
-                '</button></div>'
-              );
-            }.bind(this)
-          )
-          .join('');
-      },
-
-      // 同一份转义结果还会写入 title / aria-label，需同时转义引号
-      escapeHtml: function (text) {
-        var div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML.replace(/"/g, '&quot;');
-      },
-    };
-
-    window.menavTodoApp.init();
   })();
 </script>

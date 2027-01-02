@@ -31,7 +31,7 @@ function request(port, requestPath) {
         res.on('data', (chunk) => {
           body += chunk;
         });
-        res.on('end', () => resolve({ statusCode: res.statusCode, body }));
+        res.on('end', () => resolve({ statusCode: res.statusCode, headers: res.headers, body }));
       }
     );
 
@@ -45,6 +45,7 @@ function makeDistFixture() {
   fs.mkdirSync(path.join(root, 'assets'));
   fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html><title>MeNav</title>', 'utf8');
   fs.writeFileSync(path.join(root, 'assets', 'style.css'), 'body{}', 'utf8');
+  fs.writeFileSync(path.join(root, 'assets', 'font.woff2'), 'woff2', 'utf8');
   return root;
 }
 
@@ -61,6 +62,12 @@ test('serve-dist：只允许安全 URL 路径段访问 dist 内文件', async ()
     const ok = await request(port, '/assets/style.css');
     assert.equal(ok.statusCode, 200);
     assert.equal(ok.body, 'body{}');
+    assert.match(ok.headers['content-type'], /^text\/css/);
+
+    const woff2 = await request(port, '/assets/font.woff2');
+    assert.equal(woff2.statusCode, 200);
+    assert.equal(woff2.body, 'woff2');
+    assert.equal(woff2.headers['content-type'], 'font/woff2');
 
     const traversal = await request(port, '/%2e%2e/package.json');
     assert.equal(traversal.statusCode, 403);

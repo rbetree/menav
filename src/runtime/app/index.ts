@@ -82,7 +82,7 @@ document.addEventListener('DOMContentLoaded', () => {
     currentSearchEngine: 'local',
     isSearchActive: false,
     searchIndex: {
-      initialized: false,
+      status: 'idle',
       items: [],
     },
   };

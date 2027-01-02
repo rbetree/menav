@@ -20,11 +20,17 @@ type PageIdTypoPair = {
   pageId: string;
 };
 
+type NavigationPageMismatches = {
+  typoPairs: PageIdTypoPair[];
+  unpairedMissingPageIds: string[];
+  unpairedHiddenPageIds: string[];
+};
+
 function isRecord(value: unknown): value is AnyRecord {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
-function getNavigationPageIds(navigation: unknown): Set<string> {
+export function getNavigationPageIds(navigation: unknown): Set<string> {
   if (!Array.isArray(navigation)) return new Set();
 
   return new Set(
@@ -37,11 +43,11 @@ function getNavigationPageIds(navigation: unknown): Set<string> {
   );
 }
 
-function normalizePageIdForCompare(id: string): string {
+export function normalizePageIdForCompare(id: string): string {
   return id.toLowerCase().replace(/[-_\s]/g, '');
 }
 
-function getEditDistance(left: string, right: string): number {
+export function getEditDistance(left: string, right: string): number {
   const previousRow = Array.from({ length: right.length + 1 }, (_, index) => index);
 
   for (let leftIndex = 0; leftIndex < left.length; leftIndex += 1) {
@@ -61,7 +67,7 @@ function getEditDistance(left: string, right: string): number {
   return previousRow[right.length];
 }
 
-function isLikelyPageIdTypo(navigationId: string, pageId: string): boolean {
+export function isLikelyPageIdTypo(navigationId: string, pageId: string): boolean {
   const normalizedNavigationId = normalizePageIdForCompare(navigationId);
   const normalizedPageId = normalizePageIdForCompare(pageId);
   if (!normalizedNavigationId || !normalizedPageId || normalizedNavigationId === normalizedPageId) {
@@ -84,7 +90,7 @@ function isLikelyPageIdTypo(navigationId: string, pageId: string): boolean {
   return distance <= maxAllowedDistance;
 }
 
-function findLikelyPageIdTypoPairs(
+export function findLikelyPageIdTypoPairs(
   missingPageIds: string[],
   hiddenPageIds: string[]
 ): PageIdTypoPair[] {
@@ -136,6 +142,24 @@ function toPortablePath(filePath: string): string {
   return filePath.split(path.sep).join('/');
 }
 
+export function findNavigationPageMismatches(
+  config: AnyRecord,
+  pageIds: Set<string>
+): NavigationPageMismatches {
+  const navIds = getNavigationPageIds(config.navigation);
+  const missingPageIds = [...navIds].filter((id) => !pageIds.has(id));
+  const hiddenPageIds = [...pageIds].filter((id) => !navIds.has(id));
+  const typoPairs = findLikelyPageIdTypoPairs(missingPageIds, hiddenPageIds);
+  const pairedNavigationIds = new Set(typoPairs.map((pair) => pair.navigationId));
+  const pairedPageIds = new Set(typoPairs.map((pair) => pair.pageId));
+
+  return {
+    typoPairs,
+    unpairedMissingPageIds: missingPageIds.filter((id) => !pairedNavigationIds.has(id)),
+    unpairedHiddenPageIds: hiddenPageIds.filter((id) => !pairedPageIds.has(id)),
+  };
+}
+
 function warnNavigationPageMismatches(
   config: AnyRecord,
   pageIds: Set<string>,
@@ -144,11 +168,10 @@ function warnNavigationPageMismatches(
   const navIds = getNavigationPageIds(config.navigation);
   if (navIds.size === 0 && pageIds.size === 0) return;
 
-  const missingPageIds = [...navIds].filter((id) => !pageIds.has(id));
-  const hiddenPageIds = [...pageIds].filter((id) => !navIds.has(id));
-  const typoPairs = findLikelyPageIdTypoPairs(missingPageIds, hiddenPageIds);
-  const pairedNavigationIds = new Set(typoPairs.map((pair) => pair.navigationId));
-  const pairedPageIds = new Set(typoPairs.map((pair) => pair.pageId));
+  const { typoPairs, unpairedMissingPageIds, unpairedHiddenPageIds } = findNavigationPageMismatches(
+    config,
+    pageIds
+  );
 
   typoPairs.forEach((pair) => {
     warnConfigDiagnostic('navigation id 与页面文件名疑似不一致，页面不会显示或同步', {
@@ -158,7 +181,6 @@ function warnNavigationPageMismatches(
     });
   });
 
-  const unpairedMissingPageIds = missingPageIds.filter((id) => !pairedNavigationIds.has(id));
   if (unpairedMissingPageIds.length > 0) {
     warnConfigDiagnostic('navigation 页面缺少配置文件，将使用空页面回退', {
       id: unpairedMissingPageIds.join(','),
@@ -167,7 +189,6 @@ function warnNavigationPageMismatches(
     });
   }
 
-  const unpairedHiddenPageIds = hiddenPageIds.filter((id) => !pairedPageIds.has(id));
   if (unpairedHiddenPageIds.length > 0) {
     throw new ConfigError('页面配置未在 navigation 中声明', [
       `未声明页面：${unpairedHiddenPageIds.join(', ')}`,
@@ -177,6 +198,7 @@ function warnNavigationPageMismatches(
       '如需侧边栏显示，请在 site.yml 的 navigation 中添加对应 id',
       '如需隐藏但可通过 ?page=<id> 访问，请在 navigation 中添加该 id 并设置 hidden: true',
       '如不需要该页面，请删除对应 pages/<id>.yml 文件',
+      `最小修复片段：\nnavigation:\n  - id: ${unpairedHiddenPageIds[0]}\n    name: ${unpairedHiddenPageIds[0]}\n    hidden: true`,
     ]);
   }
 }
@@ -210,6 +232,9 @@ export function resolveConfigDirectory(): string {
         '由于配置采用"完全替换"策略，系统不会从 config/_default/ 补齐缺失配置',
         '如果尚未创建个人配置，请删除空的 config/user/ 后运行 npm run init-config',
         '如果已有个人配置，请手动补齐 config/user/site.yml',
+        '文件：config/user/site.yml；字段：site.yml 根对象；原因：缺少 site.yml 时无法加载导航与站点设置',
+        '最小修复片段：\ntitle: 我的导航\nnavigation:\n  - id: common\n    name: 常用',
+        '运行 npm run config:doctor 查看只读诊断',
         '参考文档: docs/configuration.md',
       ]);
     }
@@ -219,6 +244,7 @@ export function resolveConfigDirectory(): string {
       warnConfigDiagnostic(
         'npm run init-config 不会覆盖已有 config/user；请手动补齐 config/user/pages/'
       );
+      warnConfigDiagnostic('运行 npm run config:doctor 查看只读诊断与最小修复片段');
     }
 
     return 'config/user';
@@ -228,9 +254,16 @@ export function resolveConfigDirectory(): string {
     return 'config/_default';
   }
 
+  const legacyFiles = ['config.yml', 'config.yaml', 'navigation.yml'].filter((file) =>
+    fs.existsSync(file)
+  );
   throw new ConfigError('未找到可用配置：缺少 config/user/ 或 config/_default/', [
     '本版本已不再支持旧版单文件配置（config.yml / config.yaml）',
-    '解决方法：使用模块化配置目录（建议从 config/_default/ 复制到 config/user/ 再修改）',
+    legacyFiles.length > 0
+      ? `检测到旧版配置文件：${legacyFiles.join('、')}；迁移示例见 docs/migrations/2026-12-31.md`
+      : '未检测到旧版单文件配置',
+    '解决方法：使用模块化配置目录（建议从 config/_default/ 复制到 config/user/ 再修改，或运行 npm run init-config -- --template minimal）',
+    '最小修复片段：\n# config/user/site.yml\nnavigation:\n  - id: common\n    name: 常用',
     '参考文档: docs/configuration.md',
   ]);
 }

@@ -69,6 +69,28 @@ test('空文件夹和仅含不安全链接的导入保留原书签与版本', as
   }
 });
 
+test('后台导入与 CLI/本地预览共用规范化规则：跳过无效与不安全链接', async (t) => {
+  const app = await createBackend();
+  t.after(() => app.dispose());
+  const html =
+    '<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p>' +
+    '<DT><H3 PERSONAL_TOOLBAR_FOLDER="true">书签栏</H3><DL><p>' +
+    '<DT><H3>工具</H3><DL><p>' +
+    '<DT><A HREF="https://example.com/ok">有效</A>' +
+    '<DT><A HREF="javascript:alert(1)">危险</A>' +
+    '<DT><A HREF="https://example.com/blank">   </A>' +
+    '</DL><p></DL><p></DL><p>';
+  const result = await app.request('POST', '/api/bookmarks', { html });
+  assert.equal(result.status, 201, JSON.stringify(result.data));
+  assert.equal(result.data.sites, 1);
+  const state = await app.request('GET', '/api/state');
+  const sites = state.data[0].categories[0].sites;
+  assert.deepEqual(
+    sites.map((site) => site.url),
+    ['https://example.com/ok']
+  );
+});
+
 test('Worker 导入日志不拼接截断文件夹名，CLI 默认日志保留原名', async () => {
   const { parseBookmarks, workerParserLogger } = await loadParser();
   const captureWarn = () => {

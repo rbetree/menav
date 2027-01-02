@@ -1,22 +1,29 @@
-/* 分类容器：与页面背景拉开层级，内部站点卡片仍是主要视觉层级 */
+/* 分类容器：沿用原型最终扁平样式，只用标题与间距分组，不再用外框包裹卡片 */
 .category {
-  background: linear-gradient(145deg, var(--card-bg-gradient-1), var(--card-bg-gradient-2));
-  border-radius: var(--radius-xl);
-  padding: 1rem;
-  margin: 0 auto 1.2rem auto;
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
   width: 100%;
   max-width: var(--page-max-width);
   position: relative;
   z-index: 1;
   opacity: 1;
-  border: 1px solid var(--border-color);
-  box-shadow: 0 4px 20px var(--shadow-color);
-  transition:
-    background var(--transition-normal),
-    box-shadow var(--transition-normal);
+  transition: none;
+}
+
+.category-level-1 + .category-level-1 {
+  margin-top: 40px;
 }
 
 /* 分类标题容器 */
+.category-level-1 > .category-header {
+  margin: 0;
+  padding: 0;
+}
+
 .category-header {
   border-radius: var(--radius-md);
   padding: 0.4rem;
@@ -51,13 +58,13 @@
 }
 
 .category-header[data-toggle='category']:hover {
-  transform: translateY(-2px);
-  background: var(--hierarchy-hover-bg);
+  transform: none;
+  background: transparent;
 }
 
 .group-header[data-toggle='group']:hover {
-  transform: translateY(-2px);
-  background: var(--hierarchy-hover-bg);
+  transform: none;
+  background: transparent;
 }
 
 .category-header[data-toggle='category']:active {
@@ -69,19 +76,21 @@
 }
 
 .category h2 {
-  font-size: 1.2rem;
-  margin-bottom: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+  margin: 0 0 14px 0.1rem;
   color: var(--text-bright);
   display: flex;
   align-items: center;
   gap: 0.8rem;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.02em;
   transition: color 0.3s ease;
 }
 
 .category h2 > i {
   color: var(--accent-color);
   font-size: 1.3rem;
+  opacity: 0.9;
   transition: all 0.3s ease;
 }
 
@@ -363,7 +372,11 @@ button.group-toggle-btn:focus-visible .toggle-icon {
 
 /* 收起状态下调整header的下边距 */
 .category.collapsed > .category-header {
-  margin-bottom: -0.5rem;
+  margin-bottom: 0;
+}
+
+.category-level-1.collapsed > .category-header h2 {
+  margin-bottom: 0;
 }
 
 .category-level-2.collapsed > .category-header {
@@ -390,6 +403,33 @@ button.group-toggle-btn:focus-visible .toggle-icon {
   text-align: center;
   padding: 1rem;
   font-size: 0.9rem;
+}
+
+/* 无收藏时的本地导入引导 */
+.empty-bookmarks h2 {
+  font-size: 1.2rem;
+  color: var(--text-bright);
+  margin-bottom: 0.75rem;
+}
+
+.empty-bookmarks p {
+  color: var(--text-color);
+  line-height: 1.6;
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.empty-bookmarks p:last-child {
+  margin-bottom: 0;
+}
+
+.empty-bookmarks code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-sm);
+  background-color: var(--neutral-code-bg);
+  color: var(--text-bright);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
 }
 
 /* 子容器样式 */
@@ -472,9 +512,9 @@ button.group-toggle-btn:focus-visible .toggle-icon {
 
 @media (max-width: 480px) {
   .category {
-    margin-left: 0.5rem;
-    margin-right: 0.5rem;
-    padding: 1rem;
+    margin-left: 0;
+    margin-right: 0;
+    padding: 0;
   }
 
   .category-level-2,

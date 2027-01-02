@@ -39,6 +39,9 @@ docs/*.local.md
 docs-myself/
 .impeccable.md
 
+# 本地海报对照图
+/poster-out/
+
 # 本地任务记录
 /task_plan.md
 /findings.md
@@ -60,7 +63,9 @@ tests/fixtures/
 
 # SpecStory explanation file
 .specstory/.what-is-this.md
+# AI 规则文件：只放行根目录通用入口，子目录同名文件仍忽略
 AGENTS.md
+!/AGENTS.md
 /.claude
 /discord-style-navstation
 REVIEW.md

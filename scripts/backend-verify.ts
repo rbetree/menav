@@ -15,7 +15,7 @@ import { ensureSupportedNodeVersion } from './lib/node-version.ts';
 
 const log = createLogger('backend:verify');
 
-export type VerifyLevel = 'ok' | 'warn' | 'error';
+export type VerifyLevel = 'ok' | 'warn' | 'error' | 'info';
 export type VerifyCheck = { level: VerifyLevel; message: string };
 export type VerifyResult = { exitCode: number; checks: VerifyCheck[] };
 
@@ -199,7 +199,7 @@ export function buildD1ExecuteArgs(configName: string, sql: string, binding = 'D
   ];
 }
 
-function defaultD1Query(input: {
+export function defaultD1Query(input: {
   repoRoot: string;
   configName: string;
   sql: string;
@@ -245,10 +245,20 @@ export async function runVerify(options: VerifyOptions = {}): Promise<VerifyResu
     checks.push({ level, message });
     logger[level](message);
   };
-  const finish = (): VerifyResult => ({
-    exitCode: checks.some((item) => item.level === 'error') ? 1 : 0,
-    checks,
-  });
+  const finish = (): VerifyResult => {
+    const failed = checks.some((item) => item.level === 'error');
+    if (failed) {
+      // 只报告问题，不改写 D1 或 Pages；失败时保留上次有效发布并给出恢复步骤。
+      const recovery =
+        '恢复步骤：保留当前 Pages 生产部署不动；先按上面错误核对 Pages 部署、/menav-build.json 与 D1 发布任务，再选择用 D1 Time Travel 恢复到与当前产物匹配的版本后重新发布，或在管理台「强制重建」把当前 D1 内容发布为新的 Pages 产物；完成后重新运行 npm run backend:verify';
+      checks.push({ level: 'info', message: recovery });
+      logger.info(recovery);
+    }
+    return {
+      exitCode: failed ? 1 : 0,
+      checks,
+    };
+  };
 
   const workersDir = path.join(repoRoot, 'workers');
   const configPath = path.resolve(workersDir, configName);
@@ -424,6 +434,7 @@ module.exports = {
   main,
   buildD1ExecuteArgs,
   comparePublicationState,
+  defaultD1Query,
   parseWranglerJson,
   runVerify,
 };

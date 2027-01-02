@@ -4,7 +4,7 @@ import {
   type BookmarkCategory,
   type ParserLogger,
 } from '../../../src/lib/bookmarks/parser-core';
-import { sanitizeHttpUrl } from '../safe-url';
+import { normalizeBookmarkCategories } from '../../../src/lib/bookmarks/import-rules';
 import { commitRevision } from '../db/revision';
 import { saveHistorySnapshot } from '../db/history';
 import { insertRows } from '../db/bulk';
@@ -35,6 +35,7 @@ export async function importBookmarks(
   revision: number
 ): Promise<BookmarkImportResult> {
   const data = parseBookmarks(html, workerParserLogger);
+  const normalized = normalizeBookmarkCategories(data.categories);
   const categories: Row[] = [];
   const sites: Row[] = [];
 
@@ -57,14 +58,12 @@ export async function importBookmarks(
       kind,
     ]);
     (inputSites ?? []).forEach((site, siteSort) => {
-      const url = sanitizeHttpUrl(site.url);
-      if (!site.name?.trim() || url === null) return;
       const { name: siteName, url: _url, description, icon, ...siteMetadata } = site;
       sites.push([
         crypto.randomUUID(),
         id,
         siteName.trim(),
-        url,
+        site.url,
         description || null,
         icon || null,
         null,
@@ -84,7 +83,7 @@ export async function importBookmarks(
     }
   }
 
-  data.categories.forEach((cat, i) => walk(null, cat, i, 'subcategories'));
+  normalized.categories.forEach((cat, i) => walk(null, cat, i, 'subcategories'));
   if (!sites.length)
     throw new ApiError(422, '未解析出有效书签，请选择浏览器导出的 Netscape 书签 HTML');
   const existing = await db

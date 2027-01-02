@@ -1,0 +1,51 @@
+name: Sync from Public Repo
+
+# 个人仓库采用模板：复制到 .github/workflows/sync.yml 后按维护者流程启用。
+# 演练与校验逻辑在 scripts/sync-rehearsal.ts，本文件只负责调度和凭据。
+
+on:
+  schedule:
+    # 与公开仓库 deploy.yml 的 02:00 UTC 定时错开，避免同时段写 main
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  # 同一时刻只允许一个同步演练；cancel-in-progress 关闭，避免中断正在发布的提交
+  group: personal-repo-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Private Repo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Rehearse, verify and publish upstream sync
+        env:
+          # 备份与报告放在 runner 临时目录，不进入仓库
+          SYNC_BACKUP_DIR: ${{ runner.temp }}/menav-sync/backup
+          SYNC_REPORT_PATH: ${{ runner.temp }}/menav-sync/report.json
+        run: |
+          node -r ./scripts/register-ts.cjs ./scripts/sync-rehearsal.ts \
+            --repo . \
+            --upstream https://github.com/rbetree/menav.git \
+            --upstream-branch main \
+            --branch main \
+            --backup-dir "$SYNC_BACKUP_DIR" \
+            --report "$SYNC_REPORT_PATH" \
+            --publish origin

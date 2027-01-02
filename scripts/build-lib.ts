@@ -20,7 +20,7 @@ function generateTypeDeclarations(repoRoot: string): void {
   const tscPath = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
   const result = spawnSync(
     process.execPath,
-    [tscPath, '-p', path.join(repoRoot, 'tsconfig.lib.json')],
+    [tscPath, '-p', path.join(repoRoot, 'scripts', 'tsconfig.lib.json')],
     { cwd: repoRoot, stdio: 'pipe' }
   );
   const output = `${result.stdout?.toString() || ''}${result.stderr?.toString() || ''}`;

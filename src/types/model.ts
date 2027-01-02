@@ -3,6 +3,7 @@ import type { PageEntry, PageRegistryItem, PageMeta } from './page';
 import type { RenderContext } from './render';
 import type { CardViewModel, RepoMeta } from './card';
 import type { SiteItem } from './site';
+import type { SourceNotice, SourceStatus } from '../lib/cache/source-status.ts';
 
 export type SiteExternalData = {
   articles?: Record<
@@ -26,8 +27,13 @@ export type SiteExternalData = {
       heatmap?: {
         html?: string;
         meta?: Record<string, unknown>;
+        sources?: SourceStatus[];
       } | null;
       repoMetaMap?: Map<string, RepoMeta> | null;
+      repoSources?: SourceStatus[];
+      repoStaleSources?: SourceNotice[];
+      repoFailedSources?: SourceNotice[];
+      hasRepoSource?: boolean;
     }
   >;
 };
@@ -36,6 +42,7 @@ export type MenavRuntimeConfig = {
   version: string;
   timestamp: string;
   icons?: unknown;
+  searchIndexUrl: string;
   data: {
     homePageId: string | null;
     pageRegistry: PageRegistryItem[];

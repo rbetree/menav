@@ -57,13 +57,22 @@ theme:
 
 # 字体设置：全站基础字体
 # - source: css | google | system
-# - css: 通过 cssUrl 引入第三方字体 CSS
+# - css: 通过 cssUrl 引入字体 CSS；默认使用随仓库构建的内置霞鹜文楷，构建时复制到 assets/fonts/wenkai/
 # - google: 通过 Google Fonts 加载 family（weight 建议 100~900）
 # - system: 只使用本地/系统字体，不额外发起请求
+# - 旧配置缺少 fonts 或为空对象时保持 system 兼容兜底，不会自动切换字体
 fonts:
-  source: system # 默认只用系统字体，不请求第三方；需要网络字体时改 css/google，见下方示例
-  family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif
+  source: css
+  cssUrl: ./assets/fonts/wenkai/style.css
+  family: LXGW WenKai, system-ui, sans-serif
   weight: normal
+  preload: false
+
+# 示例：切换回系统字体（不发起字体请求）
+# fonts:
+#   source: system
+#   family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif
+#   weight: normal
 
 # 示例：第三方字体 CSS（可选，会向该域名发起请求）
 # fonts:
