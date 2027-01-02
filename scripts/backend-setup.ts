@@ -419,8 +419,8 @@ type PendingRotation = {
   oldServiceTokenId: string;
   newServiceTokenId: string;
   newServiceTokenClientId: string;
-  newBuildTokenSha256: string;
-  newRuntimeTokenSha256: string | null;
+  newBuildTokenFingerprint: string;
+  newRuntimeTokenFingerprint: string | null;
   createdAt: string;
 };
 
@@ -440,8 +440,8 @@ type OwnershipRecord = {
   serviceAuthPolicyId: string | null;
   serviceTokenId: string;
   serviceTokenClientId: string;
-  buildTokenSha256: string;
-  runtimeTokenSha256: string | null;
+  buildTokenFingerprint: string;
+  runtimeTokenFingerprint: string | null;
   configured: boolean;
   pendingRotation?: PendingRotation;
   pendingCleanupTokenIds?: string[];
@@ -489,8 +489,9 @@ function writeState(repoRoot: string, state: OwnershipState): void {
   fs.writeFileSync(file, JSON.stringify(state, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
 }
 
-function sha256(value: string): string {
-  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+// 凭证指纹用于判断轮换前后是否变化；用 scrypt 避免快速哈希被离线还原。
+function tokenFingerprint(value: string): string {
+  return crypto.scryptSync(value, 'menav-setup-state-v1', 32).toString('hex');
 }
 
 function uniqueIds(ids: string[]): string[] {
@@ -1439,8 +1440,8 @@ async function executeCreate(ctx: ExecContext): Promise<number> {
     serviceAuthPolicyId,
     serviceTokenId,
     serviceTokenClientId,
-    buildTokenSha256: sha256(buildToken),
-    runtimeTokenSha256: ctx.runtimeToken ? sha256(ctx.runtimeToken) : null,
+    buildTokenFingerprint: tokenFingerprint(buildToken),
+    runtimeTokenFingerprint: ctx.runtimeToken ? tokenFingerprint(ctx.runtimeToken) : null,
     configured: false,
     updatedAt: ctx.now().toISOString(),
   };
@@ -1554,8 +1555,8 @@ async function retireRotation(
 
   record.serviceTokenId = newTokenId;
   record.serviceTokenClientId = newClientId;
-  record.buildTokenSha256 = newBuildHash;
-  record.runtimeTokenSha256 = newRuntimeHash;
+  record.buildTokenFingerprint = newBuildHash;
+  record.runtimeTokenFingerprint = newRuntimeHash;
   record.configured = true;
   record.pendingRotation = undefined;
   record.pendingCleanupTokenIds = remaining;
@@ -1611,8 +1612,8 @@ async function executeSwitch(ctx: ExecContext): Promise<number> {
         record,
         pending.newServiceTokenId,
         pending.newServiceTokenClientId,
-        pending.newBuildTokenSha256,
-        pending.newRuntimeTokenSha256 ?? record.runtimeTokenSha256
+        pending.newBuildTokenFingerprint,
+        pending.newRuntimeTokenFingerprint ?? record.runtimeTokenFingerprint
       );
     }
     // Pages 未切到记录的新凭证：走一次完整切换，把旧待清理 Token 一并退役。
@@ -1624,7 +1625,9 @@ async function executeSwitch(ctx: ExecContext): Promise<number> {
     ...(record.pendingRotation ? [record.pendingRotation.newServiceTokenId] : []),
   ]).filter((id) => id !== oldTokenId);
   const runtimeToken = ctx.runtimeToken;
-  const newRuntimeHash = runtimeToken ? sha256(runtimeToken) : record.runtimeTokenSha256;
+  const newRuntimeHash = runtimeToken
+    ? tokenFingerprint(runtimeToken)
+    : record.runtimeTokenFingerprint;
 
   const policies = await cfList<AccessPolicy>(
     fetchImpl,
@@ -1692,8 +1695,8 @@ async function executeSwitch(ctx: ExecContext): Promise<number> {
     oldServiceTokenId: oldTokenId,
     newServiceTokenId: newTokenId,
     newServiceTokenClientId: newClientId,
-    newBuildTokenSha256: sha256(newBuildToken),
-    newRuntimeTokenSha256: runtimeToken ? sha256(runtimeToken) : null,
+    newBuildTokenFingerprint: tokenFingerprint(newBuildToken),
+    newRuntimeTokenFingerprint: runtimeToken ? tokenFingerprint(runtimeToken) : null,
     createdAt: ctx.now().toISOString(),
   };
   record.adminPolicyId = adminPolicyId;
@@ -1761,7 +1764,7 @@ async function executeSwitch(ctx: ExecContext): Promise<number> {
     record,
     newTokenId,
     newClientId,
-    sha256(newBuildToken),
+    tokenFingerprint(newBuildToken),
     newRuntimeHash
   );
 }
@@ -2241,7 +2244,7 @@ export async function runSetup(
     (resolution.action === 'rotate' || resolution.action === 'resume') &&
     runtimeForSwitch &&
     resolution.record &&
-    resolution.record.runtimeTokenSha256 === sha256(runtimeForSwitch)
+    resolution.record.runtimeTokenFingerprint === tokenFingerprint(runtimeForSwitch)
   ) {
     runtimeForSwitch = undefined;
   }

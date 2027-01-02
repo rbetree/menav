@@ -510,8 +510,13 @@ function extractLinkTargets(markdown: string): string[] {
 }
 
 function slugifyHeading(text: string): string {
-  return text
-    .replace(/<[^>]+>/g, '')
+  let cleaned = text;
+  let previous: string;
+  do {
+    previous = cleaned;
+    cleaned = cleaned.replace(/<[^>]+>/g, '');
+  } while (cleaned !== previous);
+  return cleaned
     .trim()
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s_-]/gu, '')

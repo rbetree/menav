@@ -41,9 +41,17 @@ const COMPRESSIBLE_EXTENSIONS = new Set(['.html', '.js', '.css', '.json', '.svg'
 function startBenchServer(rootDir: string): Promise<{ server: http.Server; baseUrl: string }> {
   const normalizedRoot = path.resolve(rootDir);
   const server = http.createServer((request, response) => {
-    const rawPath = decodeURIComponent((request.url || '/').split('?')[0] || '/');
+    let rawPath: string;
+    try {
+      rawPath = decodeURIComponent((request.url || '/').split('?')[0] || '/');
+    } catch {
+      response.statusCode = 400;
+      response.end('Bad Request');
+      return;
+    }
     let target = path.resolve(normalizedRoot, `.${rawPath}`);
-    if (!target.startsWith(normalizedRoot)) {
+    const relative = path.relative(normalizedRoot, target);
+    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
       response.statusCode = 403;
       response.end();
       return;

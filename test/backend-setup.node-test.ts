@@ -117,8 +117,8 @@ function ownedRecord(overrides = {}) {
     serviceAuthPolicyId: 'policy-2',
     serviceTokenId: 'token-1',
     serviceTokenClientId: 'client-1',
-    buildTokenSha256: 'a'.repeat(64),
-    runtimeTokenSha256: 'b'.repeat(64),
+    buildTokenFingerprint: 'a'.repeat(64),
+    runtimeTokenFingerprint: 'b'.repeat(64),
     configured: true,
     updatedAt: '2026-12-31T00:00:00.000Z',
     ...overrides,
@@ -622,7 +622,7 @@ test('backend:setup 显式 --rotate 准备新凭证、切换并仅按记录 ID �
   assert.equal(record.serviceTokenId, 'token-2');
   assert.equal(record.serviceTokenClientId, 'client-2');
   assert.equal(record.pendingRotation, undefined);
-  assert.notEqual(record.buildTokenSha256, firstRecord.buildTokenSha256);
+  assert.notEqual(record.buildTokenFingerprint, firstRecord.buildTokenFingerprint);
 });
 
 test('backend:setup 自定义 Worker/D1 名称会同步写入 wrangler 配置', async () => {
