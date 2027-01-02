@@ -20,11 +20,9 @@
 [![CI](https://github.com/rbetree/menav/actions/workflows/ci.yml/badge.svg)](https://github.com/rbetree/menav/actions/workflows/ci.yml)
 [![GitHub stars](https://img.shields.io/github/stars/rbetree/menav)](https://github.com/rbetree/menav/stargazers)
 
-在[公开示例](https://rbetree.github.io/menav/)的本地搜索里输入 `zhihu`，就能找到「知乎」。
-
 ## 先在本地试用
 
-需要 Node.js 24（最低版本见 [package.json](package.json)）和 npm。在空目录执行：
+需要 Node.js >= 22.23.4（日常建议 24，版本要求以 [package.json](package.json) 为准）和 npm。在空目录执行：
 
 ```bash
 git clone https://github.com/rbetree/menav.git
@@ -33,7 +31,7 @@ npm ci
 npm run dev:offline
 ```
 
-打开终端给出的地址（默认 `http://localhost:5173`），在本地搜索里输入 `zhihu`。首次安装依赖需要网络；`dev:offline` 只是跳过 RSS 与 GitHub 的外部同步，需要刷新这些数据时运行 `npm run sync`。
+打开终端给出的地址（默认 `http://localhost:5173`）即可预览。首次安装依赖需要网络；`dev:offline` 只是跳过 RSS 与 GitHub 的外部同步，需要刷新这些数据时运行 `npm run sync`。
 
 ## 换成你的收藏
 

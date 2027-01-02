@@ -169,7 +169,7 @@ Astro 组件修改时必须保持以下契约稳定：
   - 显示在浏览器标签页、书签和收藏夹中
   - SVG 格式，包含黑色字母 “M” 和蓝色向上箭头设计
 - **preview_light.png / preview_dark.png**：主题预览图
-  - 用于 README 文档展示
+  - `preview_dark.png` 仍作为默认 `og.image` 分享图；README 已改用 `docs/images/` 下的明暗海报，`preview_light.png` 不再被 README 引用
 
 ## CSS 模块化架构
 
