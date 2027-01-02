@@ -8,6 +8,7 @@ MeNav 把浏览器书签变成个人导航站：Astro 生成单页静态站点�
 - 人类操作步骤与平台说明：[docs/install.md](docs/install.md)。
 - 配置字段、完全替换策略与字体切换：[docs/configuration.md](docs/configuration.md)。
 - 开发命令、架构约束与测试入口：[docs/development.md](docs/development.md)。
+- 修改 README 或文档前，先读 [README 与文档写作规范](.github/CONTRIBUTING.md#readme-与文档写作规范)。
 
 ## 常用命令
 
